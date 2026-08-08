@@ -1,6 +1,6 @@
 import { filterFileName } from '@/utils/common'
 import { formatMusicName } from '@/utils/tools'
-import { externalStorageDirectoryPath } from '@/utils/fs'
+import { appExternalDirectoryPath } from '@/utils/fs'
 import settingState from '@/store/setting/state'
 import listState from '@/store/list/state'
 
@@ -75,9 +75,10 @@ export const createDownloadInfo = (musicInfo: LX.Music.MusicInfoOnline, type: LX
 }
 
 /**
- * 获取默认下载目录
+ * 获取默认下载目录（应用专属外部目录，Android 分区存储下仍可写）
+ * 桌面版用公共目录，移动版必须用应用专属目录以避开 Scoped Storage 限制
  */
-export const getDefaultSavePath = () => `${externalStorageDirectoryPath}/Download/lx-music`
+export const getDefaultSavePath = () => `${appExternalDirectoryPath}/Download/lx-music`
 
 /**
  * 构建下载保存目录（对应桌面版 store/download/utils.ts 的 buildSavePath）
