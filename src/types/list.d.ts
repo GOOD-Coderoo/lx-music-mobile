@@ -32,7 +32,12 @@ declare namespace LX {
       }
     }
 
-    type MyListInfo = MyDefaultListInfo | MyLoveListInfo | UserListInfo
+    interface MyLocalListInfo {
+      id: 'local_music'
+      name: string
+    }
+
+    type MyListInfo = MyDefaultListInfo | MyLoveListInfo | UserListInfo | MyLocalListInfo
 
     interface MyAllList {
       defaultList: MyDefaultListInfo

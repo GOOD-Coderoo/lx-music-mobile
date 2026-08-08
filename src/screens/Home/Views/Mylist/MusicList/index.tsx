@@ -15,6 +15,7 @@ import ListMusicSearch, { type ListMusicSearchType } from './ListMusicSearch'
 import MusicPositionModal, { type MusicPositionModalType } from './MusicPositionModal'
 import MetadataEditModal, { type MetadataEditType, type MetadataEditProps } from '@/components/MetadataEditModal'
 import MusicToggleModal, { type MusicToggleModalType } from './MusicToggleModal'
+import DownloadModal, { type DownloadModalType } from '@/components/DownloadModal'
 
 
 export default () => {
@@ -30,6 +31,7 @@ export default () => {
   const metadataEditTypeRef = useRef<MetadataEditType>(null)
   const listMenuRef = useRef<ListMenuType>(null)
   const musicToggleModalRef = useRef<MusicToggleModalType>(null)
+  const downloadModalRef = useRef<DownloadModalType>(null)
   const layoutHeightRef = useRef<number>(0)
   const isShowMultipleModeBar = useRef(false)
   const isShowSearchBarModeBar = useRef(false)
@@ -118,6 +120,19 @@ export default () => {
     handleUpdateMusicInfo(selectedInfoRef.current.listId, selectedInfoRef.current.musicInfo, info)
   }, [])
 
+  // 下载入口：本地文件不可下载，仅在线歌曲可下载
+  const handleDownload = useCallback((info: SelectInfo) => {
+    const list = info.selectedList.length
+      ? info.selectedList.filter(item => item.source != 'local') as LX.Music.MusicInfoOnline[]
+      : (info.musicInfo && info.musicInfo.source != 'local' ? [info.musicInfo] : []) as LX.Music.MusicInfoOnline[]
+    if (!list.length) return
+    downloadModalRef.current?.show({
+      musicInfo: list[0],
+      selectedList: list,
+      listId: info.listId,
+    })
+  }, [])
+
 
   return (
     <View style={styles.container}>
@@ -155,6 +170,7 @@ export default () => {
         ref={listMenuRef}
         onPlay={info => { handlePlay(info.listId, info.index) }}
         onPlayLater={info => { hancelExitSelect(); handlePlayLater(info.listId, info.musicInfo, info.selectedList, hancelExitSelect) }}
+        onDownload={handleDownload}
         onRemove={info => { hancelExitSelect(); handleRemove(info.listId, info.musicInfo, info.selectedList, hancelExitSelect) }}
         onDislikeMusic={info => { void handleDislikeMusic(info.musicInfo) }}
         onCopyName={info => { handleShare(info.musicInfo) }}
@@ -170,6 +186,7 @@ export default () => {
         onUpdate={handleUpdateMetadata}
       />
       <MusicToggleModal ref={musicToggleModalRef} />
+      <DownloadModal ref={downloadModalRef} onDownloaded={hancelExitSelect} />
     </View>
   )
 }

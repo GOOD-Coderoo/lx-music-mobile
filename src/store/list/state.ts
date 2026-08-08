@@ -9,7 +9,9 @@ export interface InitState {
   userList: LX.List.UserListInfo[]
   activeListId: string
 
-  allList: Array<LX.List.MyDefaultListInfo | LX.List.MyLoveListInfo | LX.List.UserListInfo>
+  allList: LX.List.MyListInfo[]
+
+  localList: LX.List.MyLocalListInfo
 
   tempListMeta: {
     id: string
@@ -36,13 +38,17 @@ const state: InitState = {
   userList: [],
   activeListId: '',
   allList: [],
+  localList: {
+    id: LIST_IDS.LOCAL_MUSIC,
+    name: '本地歌曲',
+  },
   tempListMeta: {
     id: '',
   },
   fetchingListStatus: {},
 }
 
-state.allList = [state.defaultList, state.loveList]
+state.allList = [state.defaultList, state.loveList, state.localList]
 
 
 export default state

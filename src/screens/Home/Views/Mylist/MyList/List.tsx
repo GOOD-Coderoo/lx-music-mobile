@@ -6,7 +6,7 @@ import { Icon } from '@/components/common/Icon'
 import { useTheme } from '@/store/theme/hook'
 import { useActiveListId, useListFetching, useMyList } from '@/store/list/hook'
 import { createStyle } from '@/utils/tools'
-import { LIST_SCROLL_POSITION_KEY } from '@/config/constant'
+import { LIST_IDS, LIST_SCROLL_POSITION_KEY } from '@/config/constant'
 import { getListPosition, saveListPosition } from '@/utils/data'
 import { setActiveList } from '@/core/list'
 import Text from '@/components/common/Text'
@@ -23,7 +23,7 @@ const ListItem = memo(({ item, index, activeId, onPress, onShowMenu }: {
   index: number
   activeId: string
   item: LX.List.MyListInfo
-  onShowMenu: (item: LX.List.MyListInfo, index: number, position: { x: number, y: number, w: number, h: number }) => void
+  onShowMenu?: (item: LX.List.MyListInfo, index: number, position: { x: number, y: number, w: number, h: number }) => void
 }) => {
   const theme = useTheme()
   const moreButtonRef = useRef<TouchableOpacity>(null)
@@ -32,6 +32,7 @@ const ListItem = memo(({ item, index, activeId, onPress, onShowMenu }: {
   const active = activeId == item.id
 
   const handleShowMenu = () => {
+    if (!onShowMenu) return
     if (moreButtonRef.current?.measure) {
       moreButtonRef.current.measure((fx, fy, width, height, px, py) => {
         // console.log(fx, fy, width, height, px, py)
@@ -55,9 +56,13 @@ const ListItem = memo(({ item, index, activeId, onPress, onShowMenu }: {
       <TouchableOpacity style={styles.listName} onPress={handlePress}>
         <Text numberOfLines={1} color={active ? theme['c-primary-font'] : theme['c-font']}>{item.name}</Text>
       </TouchableOpacity>
-      <TouchableOpacity onPress={handleShowMenu} ref={moreButtonRef} style={styles.listMoreBtn}>
-        <Icon name="dots-vertical" color={theme['c-350']} size={12} />
-      </TouchableOpacity>
+      {
+        onShowMenu
+          ? <TouchableOpacity onPress={handleShowMenu} ref={moreButtonRef} style={styles.listMoreBtn}>
+              <Icon name="dots-vertical" color={theme['c-350']} size={12} />
+            </TouchableOpacity>
+          : null
+      }
     </View>
   )
 }, (prevProps, nextProps) => {
@@ -107,7 +112,8 @@ export default ({ onShowMenu }: {
       index={index}
       activeId={activeListId}
       onPress={handleToggleList}
-      onShowMenu={showMenu}
+      // 本地歌曲列表为动态列表，不支持删除/重命名等操作
+      onShowMenu={item.id == LIST_IDS.LOCAL_MUSIC ? undefined : showMenu}
     />
   )
   const getkey: FlatListType['keyExtractor'] = item => item.id
