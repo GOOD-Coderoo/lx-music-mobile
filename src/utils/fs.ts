@@ -20,6 +20,8 @@ export const extname = (name: string) => name.lastIndexOf('.') > 0 ? name.substr
 export const temporaryDirectoryPath = Dirs.CacheDir
 export const externalStorageDirectoryPath = Dirs.SDCardDir
 export const privateStorageDirectoryPath = Dirs.DocumentDir
+// 应用专属外部目录（Android 上为 /storage/emulated/0/Android/data/<pkg>/files），Android 10+ 分区存储下仍可写，无需 WRITE_EXTERNAL_STORAGE 权限
+export const appExternalDirectoryPath = RNFS.ExternalDirectoryPath
 
 export const getExternalStoragePaths = async(is_removable?: boolean) => _getExternalStoragePaths(is_removable)
 
