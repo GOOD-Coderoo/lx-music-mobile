@@ -6,6 +6,8 @@ import { similar, sortInsert, toOldMusicInfo } from '@/utils'
 import { confirmDialog, openUrl, shareMusic, toast } from '@/utils/tools'
 import { addDislikeInfo, hasDislike } from '@/core/dislikeList'
 import playerState from '@/store/player/state'
+import { LIST_IDS } from '@/config/constant'
+import { unlink } from '@/utils/fs'
 
 import type { SelectInfo } from './ListMenu'
 import { type Metadata } from '@/components/MetadataEditModal'
@@ -25,6 +27,25 @@ export const handlePlayLater = (listId: SelectInfo['listId'], musicInfo: SelectI
 }
 
 export const handleRemove = (listId: SelectInfo['listId'], musicInfo: SelectInfo['musicInfo'], selectedList: SelectInfo['selectedList'], onCancelSelect: () => void) => {
+  // 本地歌曲列表：删除歌曲的同时删除磁盘上的音频文件（动态列表，删除后重新扫描）
+  if (listId == LIST_IDS.LOCAL_MUSIC) {
+    const list = selectedList.length ? selectedList : [musicInfo]
+    void confirmDialog({
+      message: selectedList.length
+        ? global.i18n.t('list_remove_local_music_multi_tip', { num: selectedList.length })
+        : global.i18n.t('list_remove_local_music_tip'),
+      confirmButtonText: global.i18n.t('list_remove_tip_button'),
+    }).then(async(isRemove) => {
+      if (!isRemove) return
+      await Promise.all(list.map(item => {
+        const filePath = (item as LX.Music.MusicInfoLocal).meta.filePath
+        return filePath ? unlink(filePath).catch(err => { console.log(err.message) }) : Promise.resolve()
+      }))
+      global.app_event.myListMusicUpdate([LIST_IDS.LOCAL_MUSIC])
+      onCancelSelect()
+    })
+    return
+  }
   if (selectedList.length) {
     void confirmDialog({
       message: global.i18n.t('list_remove_music_multi_tip', { num: selectedList.length }),

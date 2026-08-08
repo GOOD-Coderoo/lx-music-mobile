@@ -124,6 +124,8 @@
   "list_name_local": "Local Songs",
   "list_remove": "Remove",
   "list_remove_music_multi_tip": "Do you really want to remove the selected {num} songs?",
+  "list_remove_local_music_tip": "Deleting the song will also delete the local file. Continue?",
+  "list_remove_local_music_multi_tip": "Deleting the selected {num} songs will also delete the local files. Continue?",
   "list_remove_tip": "Do you really want to remove \"{name}\"?",
   "list_remove_tip_button": "Yes, that's right",
   "list_rename": "Rename",
