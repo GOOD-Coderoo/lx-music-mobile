@@ -442,8 +442,39 @@ export const getSelectedManagedFolder = async() => {
   return selectedManagedFolder
 }
 
-export const getSyncAuthKey = async(serverId: string) => {
-  const keys = await getData<Record<string, LX.Sync.KeyInfo>>(syncAuthKeyPrefix)
+const downloadListKey = storageDataPrefix.downloadList
+let downloadList: LX.Download.ListItem[] | null = null
+
+const saveDownloadListThrottle = throttle(() => {
+  if (downloadList) void saveData(downloadListKey, downloadList)
+}, 500)
+
+/**
+ * 获取下载任务列表
+ */
+export const getDownloadList = async(): Promise<LX.Download.ListItem[]> => {
+  // eslint-disable-next-line require-atomic-updates
+  downloadList ??= await getData<LX.Download.ListItem[]>(downloadListKey) ?? []
+  return downloadList
+}
+
+/**
+ * 保存下载任务列表（内存引用直接更新，节流落盘）
+ */
+export const saveDownloadList = (list: LX.Download.ListItem[]) => {
+  downloadList = list
+  saveDownloadListThrottle()
+}
+
+/**
+ * 移除下载任务列表缓存（用于清空）
+ */
+export const clearDownloadList = async() => {
+  downloadList = []
+  await removeData(downloadListKey)
+}
+
+export const getSyncAuthKey = async(serverId: string) => {  const keys = await getData<Record<string, LX.Sync.KeyInfo>>(syncAuthKeyPrefix)
   if (!keys) return null
   return keys[serverId] ?? null
 }

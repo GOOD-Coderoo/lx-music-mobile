@@ -1,0 +1,105 @@
+import { filterFileName } from '@/utils/common'
+import { formatMusicName } from '@/utils/tools'
+import { externalStorageDirectoryPath } from '@/utils/fs'
+import settingState from '@/store/setting/state'
+import listState from '@/store/list/state'
+
+// 音质列表（与桌面版 @common/constants QUALITYS 一致，按质量从高到低排序）
+export const QUALITYS = ['flac24bit', 'flac', 'wav', 'ape', '320k', '192k', '128k'] as const
+
+export const getExt = (type: LX.Quality): LX.Download.FileExt => {
+  switch (type) {
+    case 'ape':
+      return 'ape'
+    case 'flac':
+    case 'flac24bit':
+      return 'flac'
+    case 'wav':
+      return 'wav'
+    case '128k':
+    case '192k':
+    case '320k':
+    default:
+      return 'mp3'
+  }
+}
+
+/**
+ * 获取歌曲实际可下载的音质（目标音质不可用时向下降级）
+ */
+export const getMusicType = (musicInfo: LX.Music.MusicInfoOnline, type: LX.Quality, qualityList: LX.QualityList): LX.Quality => {
+  let list = qualityList[musicInfo.source]
+  if (!list) return '128k'
+  if (!list.includes(type)) type = list[list.length - 1]
+  const rangeType = QUALITYS.slice(QUALITYS.indexOf(type as typeof QUALITYS[number]))
+  for (const type of rangeType) {
+    if (musicInfo.meta._qualitys[type]) return type
+  }
+  return '128k'
+}
+
+/**
+ * 限制文件名长度（按字符数粗略限制，避免超出文件系统限制）
+ */
+const clipFileName = (name: string, maxLength: number = 120) => {
+  return name.length > maxLength ? name.substring(0, maxLength) : name
+}
+
+/**
+ * 创建下载任务信息（对应桌面版 renderer/worker/download/utils.ts 的 createDownloadInfo）
+ */
+export const createDownloadInfo = (musicInfo: LX.Music.MusicInfoOnline, type: LX.Quality, fileName: string, qualityList: LX.QualityList, listId?: string): LX.Download.ListItem => {
+  type = getMusicType(musicInfo, type, qualityList)
+  const ext = getExt(type)
+  const key = `${musicInfo.id}_${type}_${ext}`
+  const downloadInfo: LX.Download.ListItem = {
+    id: key,
+    isComplate: false,
+    status: 'waiting',
+    statusText: global.i18n.t('download___status_waiting'),
+    downloaded: 0,
+    total: 0,
+    progress: 0,
+    speed: '',
+    metadata: {
+      musicInfo,
+      url: null,
+      quality: type,
+      ext,
+      filePath: '',
+      listId,
+      fileName: filterFileName(clipFileName(`${formatMusicName(fileName, musicInfo.name, musicInfo.singer)}.${ext}`)),
+    },
+  }
+  return downloadInfo
+}
+
+/**
+ * 获取默认下载目录
+ */
+export const getDefaultSavePath = () => `${externalStorageDirectoryPath}/Download/lx-music`
+
+/**
+ * 构建下载保存目录（对应桌面版 store/download/utils.ts 的 buildSavePath）
+ */
+export const buildSavePath = (downloadInfo: LX.Download.ListItem): string => {
+  let savePath = settingState.setting['download.savePath'] || getDefaultSavePath()
+  if (settingState.setting['download.isSavePathGroupByListName']) {
+    let dirName: string | undefined
+    const listId = downloadInfo.metadata.listId
+    switch (listId) {
+      case listState.defaultList.id:
+        dirName = listState.defaultList.name
+        break
+      case listState.loveList.id:
+        dirName = listState.loveList.name
+        break
+      default:
+        dirName = listState.userList.find(list => list.id === listId)?.name
+        break
+    }
+    if (dirName) dirName = filterFileName(dirName)
+    savePath = `${savePath}/${clipFileName(dirName ?? listState.defaultList.name, 60)}`
+  }
+  return savePath
+}

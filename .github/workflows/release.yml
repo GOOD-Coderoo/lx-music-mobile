@@ -3,7 +3,9 @@ name: Build
 on:
   push:
     branches:
+      # 兼容 GitHub 新仓库默认分支 main 与传统的 master
       - master
+      - main
 
 jobs:
   Android:

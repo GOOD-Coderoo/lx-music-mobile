@@ -352,6 +352,86 @@ declare global {
       'download.fileName': '歌名 - 歌手' | '歌手 - 歌名' | '歌名'
 
       /**
+       * 是否启用下载功能
+       */
+      'download.enable': boolean
+
+      /**
+       * 下载路径（空字符串为默认路径）
+       */
+      'download.savePath': string
+
+      /**
+       * 是否将文件保存到以对应列表命名的子目录中
+       */
+      'download.isSavePathGroupByListName': boolean
+
+      /**
+       * 同时下载任务数
+       */
+      'download.maxDownloadNum': number
+
+      /**
+       * 下载目录存在同名文件时是否跳过下载
+       */
+      'download.skipExistFile': boolean
+
+      /**
+       * 是否下载歌词文件
+       */
+      'download.isDownloadLrc': boolean
+
+      /**
+       * 是否将 LX Music 歌词写入歌词文件中
+       */
+      'download.isDownloadLxLrc': boolean
+
+      /**
+       * 是否将翻译歌词写入歌词文件中
+       */
+      'download.isDownloadTLrc': boolean
+
+      /**
+       * 是否将罗马音歌词写入歌词文件中
+       */
+      'download.isDownloadRLrc': boolean
+
+      /**
+       * 歌词文件编码格式
+       */
+      'download.lrcFormat': 'gbk' | 'utf8'
+
+      /**
+       * 是否嵌入封面
+       */
+      'download.isEmbedPic': boolean
+
+      /**
+       * 是否嵌入歌词
+       */
+      'download.isEmbedLyric': boolean
+
+      /**
+       * 是否同时嵌入 LX Music 歌词
+       */
+      'download.isEmbedLyricLx': boolean
+
+      /**
+       * 是否同时嵌入翻译歌词
+       */
+      'download.isEmbedLyricT': boolean
+
+      /**
+       * 是否同时嵌入罗马音歌词
+       */
+      'download.isEmbedLyricR': boolean
+
+      /**
+       * 是否自动换源下载
+       */
+      'download.isUseOtherSource': boolean
+
+      /**
        * 是否启用同步
        */
       'sync.enable': boolean

@@ -1,5 +1,6 @@
-// import { store } from '@/store'
-// import { getDownloadFilePath } from '@renderer/utils/music'
+import { getDownloadFilePath } from '@/utils/music'
+import { readPic, readLyric } from '@/utils/localMediaMetadata'
+import { buildSavePath } from '@/core/download/utils'
 
 import {
   getMusicUrl as getOnlineMusicUrl,
@@ -14,10 +15,10 @@ export const getMusicUrl = async({ musicInfo, isRefresh, allowToggleSource = tru
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
   allowToggleSource?: boolean
 }): Promise<string> => {
-  // if (!isRefresh) {
-  //   const path = await getDownloadFilePath(musicInfo, appSetting['download.savePath'])
-  //   if (path) return path
-  // }
+  if (!isRefresh) {
+    const path = await getDownloadFilePath(musicInfo, buildSavePath(musicInfo))
+    if (path) return path
+  }
 
   return getOnlineMusicUrl({ musicInfo: musicInfo.metadata.musicInfo, isRefresh, onToggleSource, allowToggleSource })
 }
@@ -29,11 +30,13 @@ export const getPicUrl = async({ musicInfo, isRefresh, listId, onToggleSource = 
   onToggleSource?: (musicInfo?: LX.Music.MusicInfoOnline) => void
 }): Promise<string> => {
   if (!isRefresh) {
-    // const path = await getDownloadFilePath(musicInfo, appSetting['download.savePath'])
-    // if (path) {
-    //   const pic = await global.lx.worker.main.getMusicFilePic(path)
-    //   if (pic) return pic
-    // }
+    const path = await getDownloadFilePath(musicInfo, buildSavePath(musicInfo))
+    if (path) {
+      try {
+        const pic = await readPic(path)
+        if (pic) return pic
+      } catch {}
+    }
 
     const onlineMusicInfo = musicInfo.metadata.musicInfo
     if (onlineMusicInfo.meta.picUrl) return onlineMusicInfo.meta.picUrl
@@ -62,11 +65,13 @@ export const getLyricInfo = async({ musicInfo, isRefresh, onToggleSource = () =>
     onToggleSource,
   }).catch(async() => {
     // 尝试读取文件内歌词
-    // const path = await getDownloadFilePath(musicInfo, appSetting['download.savePath'])
-    // if (path) {
-    //   const rawlrcInfo = await window.lx.worker.main.getMusicFileLyric(path)
-    //   if (rawlrcInfo) return buildLyricInfo(rawlrcInfo)
-    // }
+    const path = await getDownloadFilePath(musicInfo, buildSavePath(musicInfo))
+    if (path) {
+      try {
+        const lyric = await readLyric(path)
+        if (lyric) return buildLyricInfo({ lyric })
+      } catch {}
+    }
 
     throw new Error('failed')
   })
