@@ -124,6 +124,8 @@
   "list_name_local": "本地歌曲",
   "list_remove": "移除",
   "list_remove_music_multi_tip": "你真的想要移除所選的 {num} 首歌曲嗎？",
+  "list_remove_local_music_tip": "刪除歌曲將同時刪除本地檔案，是否繼續？",
+  "list_remove_local_music_multi_tip": "刪除所選的 {num} 首歌曲將同時刪除本地檔案，是否繼續？",
   "list_remove_tip": "你真的想要移除「{name}」嗎？",
   "list_remove_tip_button": "是的，沒錯",
   "list_rename": "重新命名",
