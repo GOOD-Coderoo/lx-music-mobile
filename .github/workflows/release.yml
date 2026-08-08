@@ -7,6 +7,10 @@ on:
       - master
       - main
 
+# 自 2023 年起 GitHub 默认 GITHUB_TOKEN 为只读，必须显式声明写权限才能创建 Release / 打 tag
+permissions:
+  contents: write
+
 jobs:
   Android:
     name: Android
