@@ -5,6 +5,7 @@ import { getDownloadList, saveDownloadList, clearDownloadList } from '@/utils/da
 import { getMusicUrl } from '@/core/music/online'
 import { toast } from '@/utils/tools'
 import { log } from '@/utils/log'
+import { LIST_IDS } from '@/config/constant'
 import { createDownload, checkDownloadPath, type Downloader } from './downloader'
 import { createDownloadInfo, buildSavePath } from './utils'
 import { writeMeta, saveLrc } from './meta'
@@ -202,6 +203,8 @@ const handleStartTask = async(downloadInfo: LX.Download.ListItem) => {
       // 下载完成后写入标签与歌词文件（异步，不阻塞下一个任务）
       void writeMeta(downloadInfo)
       void saveLrc(downloadInfo)
+      // 通知本地歌曲列表刷新（若当前正在查看该列表则自动更新）
+      global.app_event.myListMusicUpdate([LIST_IDS.LOCAL_MUSIC])
       void checkStartTask()
     },
     onFail(statusCode) {

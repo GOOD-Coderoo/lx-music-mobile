@@ -10,9 +10,51 @@ import {
 } from '@/utils/data'
 import { arrPush, arrPushByPosition, arrUnshift } from '@/utils/common'
 import { LIST_IDS } from '@/config/constant'
+import { appExternalDirectoryPath, type FileType } from '@/utils/fs'
+import { scanAudioFiles } from '@/utils/localMediaMetadata'
+import settingState from '@/store/setting/state'
 
 export const userLists: LX.List.UserListInfo[] = []
 export const allMusicList = new Map<string, LX.Music.MusicInfo[]>()
+
+/**
+ * 本地歌曲列表的扫描目录（与下载保存路径保持一致）
+ */
+const getLocalMusicDir = () => settingState.setting['download.savePath'] || `${appExternalDirectoryPath}/Download/lx-music`
+
+/**
+ * 根据扫描到的文件构建本地歌曲信息（与 MyList/listAction.ts 的 buildLocalMusicInfoByFilePath 一致）
+ */
+const buildLocalMusicInfoByFilePath = (file: FileType): LX.Music.MusicInfoLocal => {
+  const index = file.name.lastIndexOf('.')
+  return {
+    id: file.path,
+    name: file.name.substring(0, index),
+    singer: '',
+    source: 'local',
+    interval: null,
+    meta: {
+      albumName: '',
+      filePath: file.path,
+      songId: file.path,
+      picUrl: '',
+      ext: file.name.substring(index + 1),
+    },
+  }
+}
+
+/**
+ * 扫描下载目录，构建本地歌曲列表（新下载的文件会自动出现在列表中）
+ */
+const scanLocalMusicList = async(): Promise<LX.Music.MusicInfo[]> => {
+  try {
+    const files = await scanAudioFiles(getLocalMusicDir())
+    return files.map(buildLocalMusicInfoByFilePath)
+  } catch (err) {
+    return []
+  }
+}
+
 
 export const setUserLists = (lists: LX.List.UserListInfo[]) => {
   userLists.splice(0, userLists.length, ...lists)
@@ -207,6 +249,12 @@ export const getListMusicSync = (id: string | null) => {
  */
 export const getListMusics = async(listId: string): Promise<LX.Music.MusicInfo[]> => {
   if (!listId) return []
+  // 本地歌曲列表：总是重新扫描下载目录，保证新下载的文件即时可见
+  if (listId == LIST_IDS.LOCAL_MUSIC) {
+    const list = await scanLocalMusicList()
+    setMusicList(listId, list)
+    return list
+  }
   if (allMusicList.has(listId)) return allMusicList.get(listId)!
   const list = await getListMusicsFromStore(listId)
   return setMusicList(listId, list)
