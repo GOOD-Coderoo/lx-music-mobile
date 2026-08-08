@@ -450,6 +450,22 @@ const saveDownloadListThrottle = throttle(() => {
 }, 500)
 
 /**
+ * 本地歌曲列表的手动排序（id 顺序），动态扫描列表需单独持久化排序结果
+ */
+const localMusicOrderKey = storageDataPrefix.localMusicOrder
+let localMusicOrder: string[] | null = null
+
+export const getLocalMusicOrder = async(): Promise<string[]> => {
+  localMusicOrder ??= await getData<string[]>(localMusicOrderKey) ?? []
+  return localMusicOrder
+}
+
+export const saveLocalMusicOrder = (order: string[]) => {
+  localMusicOrder = [...order]
+  void saveData(localMusicOrderKey, order)
+}
+
+/**
  * 获取下载任务列表
  */
 export const getDownloadList = async(): Promise<LX.Download.ListItem[]> => {

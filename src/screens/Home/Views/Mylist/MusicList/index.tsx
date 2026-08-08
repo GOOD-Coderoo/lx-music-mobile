@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react'
 
 import listState from '@/store/list/state'
+import { getListMusics } from '@/core/list'
 import ListMenu, { type ListMenuType, type Position, type SelectInfo } from './ListMenu'
 import { handleDislikeMusic, handlePlay, handlePlayLater, handleRemove, handleShare, handleShowMusicSourceDetail, handleUpdateMusicInfo, handleUpdateMusicPosition } from './listAction'
 import List, { type ListType } from './List'
@@ -88,8 +89,13 @@ export default () => {
       multipleModeBarRef.current?.setVisibleBar(true)
     } else activeListRef.current?.setVisibleBar(true)
   }, [])
-  const handleScrollToInfo = useCallback((info: LX.Music.MusicInfo) => {
-    listRef.current?.scrollToInfo(info)
+  // 点击搜索结果：直接播放该歌曲（按 id 在列表中定位播放）
+  const handlePlayFromSearch = useCallback((info: LX.Music.MusicInfo) => {
+    const listId = listState.activeListId
+    void getListMusics(listId).then(list => {
+      const index = list.findIndex(m => m.id == info.id)
+      if (index > -1) handlePlay(listId, index)
+    })
     handleExitSearch()
   }, [handleExitSearch])
   const onLayout = useCallback((e: LayoutChangeEvent) => {
@@ -159,7 +165,7 @@ export default () => {
         />
         <ListMusicSearch
           ref={listMusicSearchRef}
-          onScrollToInfo={handleScrollToInfo}
+          onPlay={handlePlayFromSearch}
         />
       </View>
       <ListMusicAdd ref={listMusicAddRef} onAdded={hancelExitSelect} />

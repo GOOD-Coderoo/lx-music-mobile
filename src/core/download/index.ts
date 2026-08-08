@@ -1,7 +1,7 @@
 import settingState from '@/store/setting/state'
 import downloadState from '@/store/download/state'
 import { setDownloadList, addDownloadTasks, removeDownloadTasks as removeDownloadTasksFromStore, downloadTaskUpdated } from '@/store/download/action'
-import { getDownloadList, saveDownloadList, clearDownloadList } from '@/utils/data'
+import { getDownloadList, saveDownloadList, clearDownloadList, getLocalMusicOrder, saveLocalMusicOrder } from '@/utils/data'
 import { getMusicUrl } from '@/core/music/online'
 import { toast } from '@/utils/tools'
 import { log } from '@/utils/log'
@@ -203,6 +203,11 @@ const handleStartTask = async(downloadInfo: LX.Download.ListItem) => {
       // 下载完成后写入标签与歌词文件（异步，不阻塞下一个任务）
       void writeMeta(downloadInfo)
       void saveLrc(downloadInfo)
+      // 新下载的歌曲自动排到本地歌曲列表顶部（写入排序记录）
+      void getLocalMusicOrder().then(order => {
+        const filePath = downloadInfo.metadata.filePath
+        if (filePath) saveLocalMusicOrder([filePath, ...order.filter(id => id != filePath)])
+      })
       // 通知本地歌曲列表刷新（若当前正在查看该列表则自动更新）
       global.app_event.myListMusicUpdate([LIST_IDS.LOCAL_MUSIC])
       void checkStartTask()

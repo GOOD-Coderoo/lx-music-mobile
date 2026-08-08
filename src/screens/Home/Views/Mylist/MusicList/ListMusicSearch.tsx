@@ -13,7 +13,7 @@ import listState from '@/store/list/state'
 
 type SearchTipListProps = _SearchTipListProps<LX.Music.MusicInfo>
 interface ListMusicSearchProps {
-  onScrollToInfo: (info: LX.Music.MusicInfo) => void
+  onPlay: (info: LX.Music.MusicInfo) => void
 }
 export const ITEM_HEIGHT = scaleSizeH(46)
 
@@ -28,7 +28,7 @@ export const debounceSearchList = debounce((text: string, list: LX.List.ListMusi
 }, 200)
 
 
-export default forwardRef<ListMusicSearchType, ListMusicSearchProps>(({ onScrollToInfo }, ref) => {
+export default forwardRef<ListMusicSearchType, ListMusicSearchProps>(({ onPlay }, ref) => {
   const searchTipListRef = useRef<SearchTipListType<LX.Music.MusicInfo>>(null)
   const [visible, setVisible] = useState(false)
   const currentListIdRef = useRef('')
@@ -95,7 +95,7 @@ export default forwardRef<ListMusicSearchType, ListMusicSearchProps>(({ onScroll
 
   const renderItem = ({ item, index }: { item: LX.Music.MusicInfo, index: number }) => {
     return (
-      <Button style={styles.item} onPress={() => { onScrollToInfo(item) }} key={index}>
+      <Button style={styles.item} onPress={() => { onPlay(item) }} key={index}>
         <View style={styles.itemName}>
           <Text numberOfLines={1}>{item.name}</Text>
           <Text style={styles.subName} numberOfLines={1} size={12} color={theme['c-font-label']}>{item.singer} ({item.meta.albumName})</Text>

@@ -13,6 +13,7 @@ import { LIST_IDS } from '@/config/constant'
 import { appExternalDirectoryPath, type FileType } from '@/utils/fs'
 import { scanAudioFiles } from '@/utils/localMediaMetadata'
 import settingState from '@/store/setting/state'
+import { getLocalMusicOrder, saveLocalMusicOrder } from '@/utils/data'
 
 export const userLists: LX.List.UserListInfo[] = []
 export const allMusicList = new Map<string, LX.Music.MusicInfo[]>()
@@ -45,11 +46,24 @@ const buildLocalMusicInfoByFilePath = (file: FileType): LX.Music.MusicInfoLocal 
 
 /**
  * 扫描下载目录，构建本地歌曲列表（新下载的文件会自动出现在列表中）
+ * 按持久化的手动排序排列；未在排序记录中的文件追加到末尾（新文件默认排在顶部由下载流程写入排序记录）
  */
 const scanLocalMusicList = async(): Promise<LX.Music.MusicInfo[]> => {
   try {
     const files = await scanAudioFiles(getLocalMusicDir())
-    return files.map(buildLocalMusicInfoByFilePath)
+    const list = files.map(buildLocalMusicInfoByFilePath)
+    const order = await getLocalMusicOrder()
+    const map = new Map<string, LX.Music.MusicInfo>()
+    for (const item of list) map.set(item.id, item)
+    const ordered: LX.Music.MusicInfo[] = []
+    for (const id of order) {
+      const item = map.get(id)
+      if (!item) continue
+      ordered.push(item)
+      map.delete(id)
+    }
+    for (const item of map.values()) ordered.push(item)
+    return ordered
   } catch (err) {
     return []
   }
@@ -334,6 +348,26 @@ export const listMusicUpdateInfo = async(musicInfos: LX.List.ListActionMusicUpda
 
 export const listMusicUpdatePosition = async(listId: string, position: number, ids: string[]): Promise<string[]> => {
   let targetList = await getListMusics(listId)
+
+  // 本地歌曲列表为动态扫描列表，调整位置后需持久化 id 顺序，否则重新扫描会还原
+  if (listId == LIST_IDS.LOCAL_MUSIC) {
+    const infos: LX.Music.MusicInfo[] = []
+    const map = new Map<string, LX.Music.MusicInfo>()
+    for (const item of targetList) map.set(item.id, item)
+    for (const id of ids) {
+      const item = map.get(id)
+      if (item) {
+        infos.push(item)
+        map.delete(id)
+      }
+    }
+    const rest = targetList.filter(mInfo => map.has(mInfo.id))
+    arrPushByPosition(rest, infos, Math.min(position, rest.length))
+    targetList.splice(0, targetList.length)
+    arrPush(targetList, rest)
+    await saveLocalMusicOrder(targetList.map(m => m.id))
+    return [listId]
+  }
 
   // const infos = Array(ids.length)
   // for (let i = targetList.length; i--;) {
