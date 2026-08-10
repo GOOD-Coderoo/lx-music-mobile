@@ -286,10 +286,17 @@ export const checkStartTask = async() => {
 
 /**
  * 过滤重复任务
+ *
+ * 特殊处理：已存在的「已完成」任务（文件可能已被删除/移动）允许重新下载——
+ * 先在 createDownloadTasks 中移除旧记录再创建新任务；其余状态（waiting/running/pause/error）
+ * 仍拦截，避免重复创建或打断进行中的任务。
  */
-const filterTask = (list: LX.Download.ListItem[]) => {
+const filterTask = (list: LX.Download.ListItem[], removeIds: string[]) => {
   const set = new Set<string>()
-  for (const item of downloadState.downloadList) set.add(item.id)
+  for (const item of downloadState.downloadList) {
+    if (removeIds.includes(item.id)) continue
+    set.add(item.id)
+  }
   return list.filter(item => {
     if (set.has(item.id)) return false
     set.add(item.id)
@@ -309,16 +316,30 @@ export const createDownloadTasks = (list: LX.Music.MusicInfoOnline[], quality: L
     toast(global.i18n.t('download__disabled_tip'))
     return
   }
-  const tasks = filterTask(list.map(musicInfo => createDownloadInfo(
+  const newTasks = list.map(musicInfo => createDownloadInfo(
     musicInfo,
     quality,
     settingState.setting['download.fileName'],
     global.lx.qualityList,
     listId,
-  )))
+  ))
+  // 重新下载：已存在同 id 的「已完成」任务（文件可能已被删除/移动）时，
+  // 先移除旧记录，再创建新任务，否则 filterTask 会拦截导致无法重新下载
+  const newIds = new Set(newTasks.map(task => task.id))
+  const removeIds = downloadState.downloadList
+    .filter(task => task.status === 'completed' && newIds.has(task.id))
+    .map(task => task.id)
+  if (removeIds.length) {
+    removeDownloadTasksFromStore(removeIds)
+  }
+
+  const tasks = filterTask(newTasks, removeIds)
 
   if (tasks.length) {
     addDownloadTasks(tasks, settingState.setting['list.addMusicLocationType'])
+    saveList()
+    global.app_event.downloadListUpdate()
+  } else if (removeIds.length) {
     saveList()
     global.app_event.downloadListUpdate()
   }
