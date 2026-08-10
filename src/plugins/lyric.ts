@@ -5,63 +5,6 @@ export type Line = Lines[number]
 type PlayHook = (line: number, text: string) => void
 type SetLyricHook = (lines: Lines) => void
 
-/**
- * 解析歌词文本为 {time, text} 行数组（time 单位为秒）
- */
-const parseLrcTimeLines = (lrc: string) => {
-  const lines = lrc.split(/\r\n|\n|\r/)
-  const result: Array<{ time: number, text: string }> = []
-  const timeRxp = /\[(\d{1,3}):(\d{1,3})(?:\.(\d{1,3}))?]/g
-  for (const line of lines) {
-    const text = line.replace(timeRxp, '').trim()
-    if (!text) continue
-    const matches = line.match(/\[(\d{1,3}):(\d{1,3})(?:\.(\d{1,3}))?]/g)
-    if (!matches) continue
-    for (const timeField of matches) {
-      const m = /\[(\d{1,3}):(\d{1,3})(?:\.(\d{1,3}))?]/.exec(timeField)
-      if (!m) continue
-      const [, mm, ss, ms] = m
-      const time = Number(mm) * 60 + Number(ss) + (ms ? Number(ms.padEnd(3, '0')) / 1000 : 0)
-      result.push({ time, text })
-    }
-  }
-  return result
-}
-
-/**
- * 将扩展歌词（翻译/罗马音）按时间合并进主歌词文本。
- * 不依赖解析器的 extendedLyrics 匹配（该匹配对时间标签格式差异如 [00:12.34] vs [00:12.340] 敏感，容易关联失败），
- * 采用数值比较（容差 50ms）并将翻译行以主歌词的时间标签格式插入原文行之后，保证翻译一定显示。
- */
-const mergeExtendedLyric = (lyric: string, extendedLyric: string) => {
-  const extendedLines = parseLrcTimeLines(extendedLyric)
-  if (!extendedLines.length) return lyric
-  const lyricLines = lyric.split(/\r\n|\n|\r/)
-  const result: string[] = []
-  for (const line of lyricLines) {
-    result.push(line)
-    const text = line.replace(/\[[^\]]*]/g, '').trim()
-    if (!text) continue
-    const matches = line.match(/\[(\d{1,3}):(\d{1,3})(?:\.(\d{1,3}))?]/g)
-    if (!matches) continue
-    const times: number[] = []
-    for (const timeField of matches) {
-      const m = /\[(\d{1,3}):(\d{1,3})(?:\.(\d{1,3}))?]/.exec(timeField)
-      if (!m) continue
-      const [, mm, ss, ms] = m
-      times.push(Number(mm) * 60 + Number(ss) + (ms ? Number(ms.padEnd(3, '0')) / 1000 : 0))
-    }
-    const firstTimeField = matches[0]
-    for (const t of extendedLines) {
-      if (times.some(time => Math.abs(time - t.time) < 0.05)) {
-        result.push(`${firstTimeField}${t.text}`)
-        break
-      }
-    }
-  }
-  return result.join('\n')
-}
-
 const lrcTools = {
   isInited: false,
   lrc: null as Lyric | null,
@@ -112,15 +55,10 @@ const lrcTools = {
     this.setLyricHooks.splice(this.setLyricHooks.indexOf(hook), 1)
   },
   setLyric() {
-    // 翻译/罗马音按时间合并进主歌词文本，保证显示（不再依赖解析器的 extendedLyrics 匹配）
-    let lyricText = this.lyricText
-    if (this.isShowTranslation && this.translationText) {
-      lyricText = mergeExtendedLyric(lyricText, this.translationText)
-    }
-    if (this.isShowRoma && this.romaText) {
-      lyricText = mergeExtendedLyric(lyricText, this.romaText)
-    }
-    this.lrc!.setLyric(lyricText)
+    const extendedLyrics = [] as string[]
+    if (this.isShowTranslation && this.translationText) extendedLyrics.push(this.translationText)
+    if (this.isShowRoma && this.romaText) extendedLyrics.push(this.romaText)
+    this.lrc!.setLyric(this.lyricText, extendedLyrics)
   },
 }
 
