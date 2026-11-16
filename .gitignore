@@ -44,6 +44,9 @@ buck-out/
 \.buckd/
 *.keystore
 !debug.keystore
+# 签名密钥（用于 GitHub Actions 的 release 签名），绝不入库
+*.jks
+*.p12
 
 # fastlane
 #
