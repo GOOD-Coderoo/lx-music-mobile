@@ -25,14 +25,55 @@ jobs:
       - name: Build Packages
         env:
           DISABLE_SVG: 1
+          # 签名优先级：配置了 KEYSTORE_STORE_FILE_BASE64 secret 就用它；否则回退到仓库内自带的
+          # android/app/debug.keystore（SHA256 FA:C6:17:45:...:03:3B:9C），这样无需任何 secret 也能出包，
+          # 且签名与此前 lx-music-mobile-backup 仓库产出的 APK 完全一致，可直接覆盖升级。
+          KEYSTORE_SECRET_B64: ${{ secrets.KEYSTORE_STORE_FILE_BASE64 }}
+          KEYSTORE_SECRET_FILE: ${{ secrets.KEYSTORE_STORE_FILE }}
+          KEYSTORE_SECRET_ALIAS: ${{ secrets.KEYSTORE_KEY_ALIAS }}
+          KEYSTORE_SECRET_STORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_SECRET_KEY_PASS: ${{ secrets.KEYSTORE_KEY_PASSWORD }}
         shell: bash
         run: |
+          set -euo pipefail
           cd android
           # Windows 提交的文件不携带可执行位，需手动赋予（GitHub Linux runner 上直接 ./gradlew 会 Permission denied）
           chmod +x ./gradlew
-          echo ${{ secrets.KEYSTORE_STORE_FILE_BASE64 }} | base64 --decode > app/${{ secrets.KEYSTORE_STORE_FILE }}
-          ./gradlew assembleRelease -PMYAPP_UPLOAD_STORE_FILE='${{ secrets.KEYSTORE_STORE_FILE }}' -PMYAPP_UPLOAD_KEY_ALIAS='${{ secrets.KEYSTORE_KEY_ALIAS }}' -PMYAPP_UPLOAD_STORE_PASSWORD='${{ secrets.KEYSTORE_PASSWORD }}' -PMYAPP_UPLOAD_KEY_PASSWORD='${{ secrets.KEYSTORE_KEY_PASSWORD }}'
-          rm -f app/${{ secrets.KEYSTORE_STORE_FILE }}
+
+          if [ -n "${KEYSTORE_SECRET_B64:-}" ]; then
+            KS_FILE="${KEYSTORE_SECRET_FILE:-release.keystore}"
+            KS_ALIAS="${KEYSTORE_SECRET_ALIAS:?缺少 KEYSTORE_KEY_ALIAS}"
+            KS_STORE_PASS="${KEYSTORE_SECRET_STORE_PASS:?缺少 KEYSTORE_PASSWORD}"
+            KS_KEY_PASS="${KEYSTORE_SECRET_KEY_PASS:?缺少 KEYSTORE_KEY_PASSWORD}"
+            printf '%s' "$KEYSTORE_SECRET_B64" | base64 --decode > "app/$KS_FILE"
+            echo "使用 secret 提供的 keystore：$KS_FILE"
+          else
+            KS_FILE="debug.keystore"
+            KS_ALIAS="androiddebugkey"
+            KS_STORE_PASS="android"
+            KS_KEY_PASS="android"
+            echo "未配置 KEYSTORE_STORE_FILE_BASE64，回退到仓库内 android/app/debug.keystore"
+          fi
+
+          ./gradlew assembleRelease \
+            -PMYAPP_UPLOAD_STORE_FILE="$KS_FILE" \
+            -PMYAPP_UPLOAD_KEY_ALIAS="$KS_ALIAS" \
+            -PMYAPP_UPLOAD_STORE_PASSWORD="$KS_STORE_PASS" \
+            -PMYAPP_UPLOAD_KEY_PASSWORD="$KS_KEY_PASS"
+
+          # 仅清理从 secret 解出来的临时 keystore，仓库自带的 debug.keystore 保留
+          if [ -n "${KEYSTORE_SECRET_B64:-}" ]; then
+            rm -f "app/$KS_FILE"
+          fi
+
+      - name: Verify APK signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd android/app/build/outputs/apk/release
+          APK=$(ls *-arm64-v8a.apk | head -n 1)
+          echo "校验 $APK 的签名证书："
+          keytool -printcert -jarfile "$APK" | grep -E 'SHA1:|SHA256:|CN=' || true
 
       # Push tag to GitHub if package.json version's tag is not tagged
       - name: Get package version
@@ -40,14 +81,23 @@ jobs:
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_ENV
 
+      # 仅当 v<版本号> 标签尚不存在时才创建。
+      # fork 从上游继承了历史 tag，直接用 git-tag-action 会因 tag 已存在而失败，
+      # 这里先判断再决定，避免构建中断。用轻量 tag 免得 Release 步骤对 annotated tag 报错。
       - name: Create git tag
-        uses: pkgdeps/git-tag-action@v3
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
-          github_repo: ${{ github.repository }}
-          version: ${{ env.PACKAGE_VERSION }}
-          git_commit_sha: ${{ github.sha }}
-          git_tag_prefix: "v"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${PACKAGE_VERSION}"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "标签 $TAG 已存在，跳过创建"
+          else
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+            echo "已创建并推送标签 $TAG"
+          fi
 
       - name: Generate file MD5
         run: |
