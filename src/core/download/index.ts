@@ -179,6 +179,15 @@ const handleStartTask = async(downloadInfo: LX.Download.ListItem) => {
   const expectSize = getExpectFileSize(downloadInfo)
   const checkResult = await checkDownloadPath(filePath, savePath, settingState.setting['download.skipExistFile'], expectSize)
   if (checkResult) {
+    // 同名完整文件已存在且设置为跳过：文件本身是好的，直接标记完成，不当成失败
+    if (checkResult === 'download_status_error_check_path_exist') {
+      downloadInfo.progress = 100
+      downloadInfo.metadata.filePath = filePath
+      setStatus(downloadInfo, 'completed', global.i18n.t('download_status_skip_exist'))
+      global.app_event.myListMusicUpdate([LIST_IDS.LOCAL_MUSIC])
+      void checkStartTask()
+      return
+    }
     handleError(downloadInfo, global.i18n.t(checkResult))
     return
   }

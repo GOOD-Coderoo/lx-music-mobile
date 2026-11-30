@@ -73,8 +73,8 @@ export default forwardRef<RemoveConfirmModalType, RemoveConfirmModalProps>(({ on
           <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background'] }} onPress={handleCancel}>
             <Text size={14} color={theme['c-button-font']}>{t('dialog_cancel')}</Text>
           </Button>
-          <Button style={{ ...styles.btn, backgroundColor: theme['c-primary'] }} onPress={handleConfirm}>
-            <Text size={14} color={theme['c-primary-font']}>{t('dialog_confirm')}</Text>
+          <Button style={{ ...styles.btn, backgroundColor: theme['c-button-background-selected'] }} onPress={handleConfirm}>
+            <Text size={14} color={theme['c-button-font']}>{t('dialog_confirm')}</Text>
           </Button>
         </View>
       </View>

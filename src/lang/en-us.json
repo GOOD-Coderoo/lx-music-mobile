@@ -77,6 +77,7 @@
   "download__status": "Status",
   "download_status_error_check_path": "There is an error in checking the download path. Please check whether the set download directory is normal",
   "download_status_error_check_path_exist": "A file with the same name exists. The download has been skipped",
+  "download_status_skip_exist": "File already exists, download skipped",
   "download_status_error_refresh_url": "The link is dead, refreshing...",
   "download_status_error_response": "Failed to download: ",
   "download_status_error_url_failed": "Failed to get song link",

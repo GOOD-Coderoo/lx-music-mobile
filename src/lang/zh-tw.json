@@ -77,6 +77,7 @@
   "download__status": "狀態",
   "download_status_error_check_path": "檢查下載路徑出錯，請檢查設定的下載目錄是否正常",
   "download_status_error_check_path_exist": "存在同名檔案，跳過下載",
+  "download_status_skip_exist": "檔案已存在，跳過下載",
   "download_status_error_refresh_url": "連結失效，正在重新整理連結",
   "download_status_error_response": "下載失敗：",
   "download_status_error_url_failed": "獲取音樂連結失敗",

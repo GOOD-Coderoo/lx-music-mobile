@@ -47,7 +47,25 @@ export default () => {
   }, [downloadList, activeTab])
 
   const handlePlay = useCallback((downloadInfo: LX.Download.ListItem) => {
-    addTempPlayList([{ listId: LIST_IDS.DOWNLOAD, musicInfo: downloadInfo, isTop: true }])
+    const { filePath, musicInfo, ext } = downloadInfo.metadata
+    // 下载完成后文件已在本地，构造本地歌曲信息走本地播放，离线也能播
+    const playInfo: LX.Music.MusicInfoLocal = filePath
+      ? {
+          id: filePath,
+          name: musicInfo.name,
+          singer: musicInfo.singer,
+          source: 'local',
+          interval: musicInfo.interval,
+          meta: {
+            albumName: musicInfo.meta.albumName,
+            filePath,
+            songId: filePath,
+            picUrl: '',
+            ext,
+          },
+        }
+      : musicInfo
+    addTempPlayList([{ listId: LIST_IDS.DOWNLOAD, musicInfo: playInfo, isTop: true }])
   }, [])
 
   const handlePress = useCallback((item: LX.Download.ListItem) => {
