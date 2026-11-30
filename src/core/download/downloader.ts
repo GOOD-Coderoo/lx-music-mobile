@@ -175,9 +175,18 @@ const mkdirRecursive = async(path: string) => {
 
 /**
  * 下载前的路径预检（对应桌面版 createTask 的目录与同名校验）
+ * @param filePath 目标文件完整路径
+ * @param savePath 保存目录
+ * @param skipExistFile 存在完整同名文件时是否跳过下载
+ * @param expectSize 该音质歌曲的预期字节数，用于判断已有文件是否完整；无法获取时传 null
  * @returns null 表示通过，否则返回错误信息 i18n key
  */
-export const checkDownloadPath = async(filePath: string, savePath: string, skipExistFile: boolean): Promise<'download_status_error_check_path' | 'download_status_error_check_path_exist' | null> => {
+export const checkDownloadPath = async(
+  filePath: string,
+  savePath: string,
+  skipExistFile: boolean,
+  expectSize: number | null = null,
+): Promise<'download_status_error_check_path' | 'download_status_error_check_path_exist' | null> => {
   try {
     await mkdirRecursive(savePath)
   } catch (err: any) {
@@ -186,9 +195,21 @@ export const checkDownloadPath = async(filePath: string, savePath: string, skipE
   }
   try {
     const stats = await stat(filePath).catch(() => null)
-    if (stats && Number(stats.size) > 100) {
-      if (skipExistFile) return 'download_status_error_check_path_exist'
-      await unlink(filePath)
+    if (stats) {
+      const existSize = Number(stats.size)
+      // 有预期大小时按大小比对判断是否为完整文件；否则退回旧的 100 字节阈值
+      const isComplete = expectSize
+        ? existSize >= expectSize * 0.95
+        : existSize > 100
+      if (isComplete) {
+        // 已存在完整文件：按设置决定跳过或覆盖
+        if (skipExistFile) return 'download_status_error_check_path_exist'
+        await unlink(filePath)
+      } else if (existSize > 0) {
+        // 存在残缺文件（上次中断残留），直接删除后重新下载
+        log.info(`remove incomplete file (${existSize}/${expectSize ?? '?'} bytes): ${filePath}`)
+        await unlink(filePath).catch(() => {})
+      }
     }
   } catch (err: any) {
     log.error(`check download file failed: ${err.message as string}`)

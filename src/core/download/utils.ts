@@ -1,4 +1,4 @@
-import { filterFileName } from '@/utils/common'
+import { filterFileName, sizeToBytes } from '@/utils/common'
 import { formatMusicName } from '@/utils/tools'
 import { appExternalDirectoryPath } from '@/utils/fs'
 import settingState from '@/store/setting/state'
@@ -79,6 +79,16 @@ export const createDownloadInfo = (musicInfo: LX.Music.MusicInfoOnline, type: LX
  * 桌面版用公共目录，移动版必须用应用专属目录以避开 Scoped Storage 限制
  */
 export const getDefaultSavePath = () => `${appExternalDirectoryPath}/Download/lx-music`
+
+/**
+ * 获取任务对应音质的预期文件字节数，用于判断已存在文件是否完整
+ * 各音源 size 格式不统一（如 '3.56 MiB' 与 '3.56M'），由 sizeToBytes 统一解析
+ * @returns 预期字节数，无法获取时返回 null（调用方退回旧的阈值判断）
+ */
+export const getExpectFileSize = (downloadInfo: LX.Download.ListItem): number | null => {
+  const { musicInfo, quality } = downloadInfo.metadata
+  return sizeToBytes(musicInfo.meta._qualitys[quality]?.size)
+}
 
 /**
  * 构建下载保存目录（对应桌面版 store/download/utils.ts 的 buildSavePath）

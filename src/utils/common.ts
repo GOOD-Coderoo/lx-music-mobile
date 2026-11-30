@@ -17,6 +17,57 @@ export const sizeFormate = (size: number): string => {
 }
 
 /**
+ * 将 sizeFormate 产出的体积字符串反解为字节数，用于校验已存在文件是否为完整文件
+ *
+ * 兼容各音源的不同写法：
+ * - sizeFormate 产出：'3.56 MiB'、'512.00 KiB'、'0 B'
+ * - 部分音源原样透传：'3.56M'、'3.56MB'、'3.56 M'、'1024K'
+ * 单位按 1024 进制换算（与 sizeFormate 一致）。无法解析时返回 null，调用方应退回旧的阈值判断。
+ * @param size 体积字符串，如 '3.56 MiB'
+ * @returns 字节数，无法解析返回 null
+ */
+export const sizeToBytes = (size: string | null | undefined): number | null => {
+  if (!size) return null
+  // 提取数字与单位两部分，容忍空格与大小写差异
+  const matched = /^\s*([\d.]+)\s*([a-zA-Z]*)\s*$/.exec(size)
+  if (!matched) return null
+  const value = Number(matched[1])
+  if (!Number.isFinite(value)) return null
+  const unit = matched[2].toUpperCase()
+  // 单位映射：B/K/KB/KIB 等同，按 1024 进制
+  let exponent = 0
+  switch (unit) {
+    case '':
+    case 'B':
+      exponent = 0
+      break
+    case 'K':
+    case 'KB':
+    case 'KIB':
+      exponent = 1
+      break
+    case 'M':
+    case 'MB':
+    case 'MIB':
+      exponent = 2
+      break
+    case 'G':
+    case 'GB':
+    case 'GIB':
+      exponent = 3
+      break
+    case 'T':
+    case 'TB':
+    case 'TIB':
+      exponent = 4
+      break
+    default:
+      return null
+  }
+  return Math.round(value * Math.pow(1024, exponent))
+}
+
+/**
  * 将字符串、时间戳等格式转成时间对象
  * @param date 时间
  * @returns 时间对象或空字符串

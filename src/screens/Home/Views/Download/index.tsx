@@ -5,12 +5,13 @@ import { useDownloadList } from '@/store/download/hook'
 import { startDownloadTasks, pauseDownloadTasks, removeDownloadTasks } from '@/core/download'
 import { addTempPlayList } from '@/core/player/tempPlayList'
 import { LIST_IDS } from '@/config/constant'
-import { createStyle, getRowInfo, tipDialog } from '@/utils/tools'
+import { createStyle, getRowInfo, tipDialog, toast } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
 import { useI18n } from '@/lang'
 import { useWindowSize } from '@/utils/hooks'
 import ListItem, { ITEM_HEIGHT } from './ListItem'
 import ListMenu, { type ListMenuType, type Position, type SelectInfo } from './ListMenu'
+import RemoveConfirmModal, { type RemoveConfirmModalType } from './RemoveConfirmModal'
 
 type TabId = 'all' | 'runing' | 'finished' | 'error'
 
@@ -20,6 +21,8 @@ export default () => {
   const downloadList = useDownloadList()
   const [activeTab, setActiveTab] = useState<TabId>('all')
   const listMenuRef = useRef<ListMenuType>(null)
+  const removeConfirmRef = useRef<RemoveConfirmModalType>(null)
+  const pendingRemoveInfo = useRef<SelectInfo | null>(null)
   const windowSize = useWindowSize()
   const rowInfo = useMemo(() => getRowInfo('full'), [windowSize.width])
 
@@ -77,6 +80,32 @@ export default () => {
     })
   }, [])
 
+  const handleRemove = useCallback((info: SelectInfo) => {
+    const { downloadInfo } = info
+    // 未完成的任务直接移除（半成品文件由 removeDownloadTasks 一并删除），不再弹窗确认
+    if (!downloadInfo.isComplate) {
+      void removeDownloadTasks([downloadInfo.id]).then(() => {
+        toast(t('download__remove_unfinished_done'))
+      })
+      return
+    }
+    pendingRemoveInfo.current = info
+    removeConfirmRef.current?.show({
+      musicName: downloadInfo.metadata.musicInfo.name,
+    })
+  }, [t])
+
+  const handleRemoveConfirm = useCallback((removeFile: boolean) => {
+    const info = pendingRemoveInfo.current
+    pendingRemoveInfo.current = null
+    if (!info) return
+    void removeDownloadTasks([info.downloadInfo.id], removeFile).then(() => {
+      toast(removeFile
+        ? t('download__remove_finished_done_with_file')
+        : t('download__remove_finished_done'))
+    })
+  }, [t])
+
   const renderItem = useCallback(({ item, index }: { item: LX.Download.ListItem, index: number }) => {
     return (
       <ListItem
@@ -126,9 +155,10 @@ export default () => {
         onPlay={handleMenuPlay}
         onStart={info => { startDownloadTasks([info.downloadInfo]) }}
         onPause={info => { pauseDownloadTasks([info.downloadInfo]) }}
-        onRemove={info => { void removeDownloadTasks([info.downloadInfo.id]) }}
+        onRemove={handleRemove}
         onOpenFile={handleOpenFile}
       />
+      <RemoveConfirmModal ref={removeConfirmRef} onConfirm={handleRemoveConfirm} />
     </View>
   )
 }

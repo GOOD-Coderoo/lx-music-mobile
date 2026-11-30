@@ -7,7 +7,7 @@ import { toast } from '@/utils/tools'
 import { log } from '@/utils/log'
 import { LIST_IDS } from '@/config/constant'
 import { createDownload, checkDownloadPath, type Downloader } from './downloader'
-import { createDownloadInfo, buildSavePath } from './utils'
+import { createDownloadInfo, buildSavePath, getExpectFileSize } from './utils'
 import { writeMeta, saveLrc } from './meta'
 
 // 正在下载的任务下载器
@@ -176,7 +176,8 @@ const handleStartTask = async(downloadInfo: LX.Download.ListItem) => {
   }
 
   // 路径预检
-  const checkResult = await checkDownloadPath(filePath, savePath, settingState.setting['download.skipExistFile'])
+  const expectSize = getExpectFileSize(downloadInfo)
+  const checkResult = await checkDownloadPath(filePath, savePath, settingState.setting['download.skipExistFile'], expectSize)
   if (checkResult) {
     handleError(downloadInfo, global.i18n.t(checkResult))
     return
@@ -339,9 +340,17 @@ export const createDownloadTasks = (list: LX.Music.MusicInfoOnline[], quality: L
     addDownloadTasks(tasks, settingState.setting['list.addMusicLocationType'])
     saveList()
     global.app_event.downloadListUpdate()
+    // 部分任务因已在列表中而被忽略时，提示用户，避免误以为按钮无响应
+    const skippedCount = newTasks.length - tasks.length
+    if (skippedCount > 0) {
+      toast(global.i18n.t('download__already_in_list', { num: skippedCount }))
+    }
   } else if (removeIds.length) {
     saveList()
     global.app_event.downloadListUpdate()
+  } else {
+    // 全部任务都已存在于下载列表（同歌曲同音质），给出明确提示
+    toast(global.i18n.t('download__already_in_list', { num: newTasks.length }))
   }
   void checkStartTask()
 }
@@ -392,11 +401,44 @@ export const pauseDownloadTasks = (list: LX.Download.ListItem[]) => {
 }
 
 /**
+ * 带重试的文件删除
+ * 下载刚停止时底层句柄可能尚未释放，导致 unlink 抛 EBUSY；这里间隔重试若干次
+ * @param filePath 目标文件
+ * @param unlink 删除函数
+ * @param existsFile 存在性检查函数
+ */
+const removeFileWithRetry = async(
+  filePath: string,
+  unlink: (path: string) => Promise<void>,
+  existsFile: (path: string) => Promise<boolean>,
+  retries: number = 4,
+  interval: number = 300,
+) => {
+  for (let i = 0; i < retries; i++) {
+    try {
+      await unlink(filePath)
+      return
+    } catch (err: any) {
+      // 文件本就不存在（可能已被手动删除），视为成功
+      if (!await existsFile(filePath).catch(() => false)) return
+      if (i === retries - 1) {
+        log.error(`remove file failed after ${retries} retries (${filePath}): ${err?.message ?? err}`)
+        return
+      }
+      await new Promise(resolve => setTimeout(resolve, interval))
+    }
+  }
+}
+
+/**
  * 移除下载任务
  * @param ids 要移除的任务 id
+ * @param removeFile 已完成任务是否同时删除本地文件；未完成任务的半成品文件始终删除
  */
-export const removeDownloadTasks = async(ids: string[]) => {
+export const removeDownloadTasks = async(ids: string[], removeFile: boolean = false) => {
   const idSet = new Set(ids)
+  const { unlink, existsFile } = await import('@/utils/fs')
+  const pendingUnlink: string[] = []
   for (const task of downloadState.downloadList) {
     if (!idSet.has(task.id)) continue
     const dl = dls.get(task.id)
@@ -405,16 +447,24 @@ export const removeDownloadTasks = async(ids: string[]) => {
       dls.delete(task.id)
       tryNum.delete(task.id)
     }
-    // 删除未完成的半成品文件（已下载大于 1k）
-    if (!task.isComplate && task.total && task.downloaded > 1024 && task.metadata.filePath) {
-      const { unlink } = await import('@/utils/fs')
-      void unlink(task.metadata.filePath).catch(() => {})
+    const filePath = task.metadata.filePath
+    if (!filePath) continue
+    // 未完成任务的半成品文件一律删除；已完成任务按 removeFile 决定
+    if (!task.isComplate || removeFile) {
+      pendingUnlink.push(filePath)
     }
   }
+  // 先从列表移除，让 UI 立即响应
   removeDownloadTasksFromStore(ids)
   saveList()
   global.app_event.downloadListUpdate()
   void checkStartTask()
+
+  // 再删文件：stopDownload 是异步生效的，底层文件句柄释放需要时间，
+  // 立即 unlink 在部分机型上会因文件被占用而失败（EBUSY），因此重试几次
+  for (const filePath of pendingUnlink) {
+    void removeFileWithRetry(filePath, unlink, existsFile)
+  }
 }
 
 /**
