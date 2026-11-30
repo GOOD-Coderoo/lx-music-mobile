@@ -1,6 +1,9 @@
 name: Build
 
 on:
+  # 支持在 GitHub 网页 Actions 页面手动点击「Run workflow」触发构建，
+  # 便于在关闭自动构建时按需出包（也可用 gh workflow run 419620322 触发）
+  workflow_dispatch:
   push:
     branches:
       # 兼容 GitHub 新仓库默认分支 main 与传统的 master
