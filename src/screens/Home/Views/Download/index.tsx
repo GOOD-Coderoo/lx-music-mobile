@@ -3,7 +3,7 @@ import { View, FlatList, TouchableOpacity } from 'react-native'
 import Text from '@/components/common/Text'
 import { useDownloadList } from '@/store/download/hook'
 import { startDownloadTasks, pauseDownloadTasks, removeDownloadTasks } from '@/core/download'
-import { addTempPlayList } from '@/core/player/tempPlayList'
+import { playList } from '@/core/player/player'
 import { LIST_IDS } from '@/config/constant'
 import { createStyle, getRowInfo, tipDialog, toast } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
@@ -47,26 +47,13 @@ export default () => {
   }, [downloadList, activeTab])
 
   const handlePlay = useCallback((downloadInfo: LX.Download.ListItem) => {
-    const { filePath, musicInfo, ext } = downloadInfo.metadata
-    // 下载完成后文件已在本地，构造本地歌曲信息走本地播放，离线也能播
-    const playInfo: LX.Music.MusicInfoLocal = filePath
-      ? {
-          id: filePath,
-          name: musicInfo.name,
-          singer: musicInfo.singer,
-          source: 'local',
-          interval: musicInfo.interval,
-          meta: {
-            albumName: musicInfo.meta.albumName,
-            filePath,
-            songId: filePath,
-            picUrl: '',
-            ext,
-          },
-        }
-      : musicInfo
-    addTempPlayList([{ listId: LIST_IDS.DOWNLOAD, musicInfo: playInfo, isTop: true }])
-  }, [])
+    // 与桌面版 handlePlayMusic 一致：按索引直接播放下载列表，而不是加入稍后播放队列，
+    // 否则播放器已有歌曲时只会入队、不会立即播放，表现为点击无反应。
+    // 索引必须基于完整 downloadList（getList('download') 返回的就是它），不能用筛选后的列表
+    const index = downloadList.findIndex(item => item.id == downloadInfo.id)
+    if (index < 0) return
+    void playList(LIST_IDS.DOWNLOAD, index)
+  }, [downloadList])
 
   const handlePress = useCallback((item: LX.Download.ListItem) => {
     switch (item.status) {

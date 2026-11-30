@@ -1,5 +1,6 @@
 import playerActions from '@/store/player/action'
 import playerState from '@/store/player/state'
+import downloadState from '@/store/download/state'
 
 import { getListMusicSync } from '@/utils/listManage'
 import { setProgress } from '@/core/player/progress'
@@ -137,6 +138,7 @@ export const setPlayMusicInfo = (listId: string | null, musicInfo: LX.Download.L
 }
 
 export const getList = (listId: string | null): LX.Music.MusicInfo[] | LX.Download.ListItem[] => {
-  // return listId == LIST_ID_DOWNLOAD ? downloadList : getListMusicSync(listId)
-  return listId == LIST_IDS.DOWNLOAD ? [] : getListMusicSync(listId)
+  // 与桌面版一致：下载列表直接返回 downloadList（Download.ListItem），
+  // 播放器内部用 'progress' in musicInfo 区分类型，无需在此转换成 MusicInfo
+  return listId == LIST_IDS.DOWNLOAD ? downloadState.downloadList : getListMusicSync(listId)
 }
