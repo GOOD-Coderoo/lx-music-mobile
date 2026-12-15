@@ -84,24 +84,6 @@ jobs:
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_ENV
 
-      # 仅当 v<版本号> 标签尚不存在时才创建。
-      # fork 从上游继承了历史 tag，直接用 git-tag-action 会因 tag 已存在而失败，
-      # 这里先判断再决定，避免构建中断。用轻量 tag 免得 Release 步骤对 annotated tag 报错。
-      - name: Create git tag
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          TAG="v${PACKAGE_VERSION}"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "标签 $TAG 已存在，跳过创建"
-          else
-            git tag "$TAG" "$GITHUB_SHA"
-            git push origin "refs/tags/$TAG"
-            echo "已创建并推送标签 $TAG"
-          fi
-
       - name: Generate file MD5
         run: |
           cd android/app/build/outputs/apk/release
@@ -234,6 +216,29 @@ jobs:
           PACKAGE_VERSION=$(node -p "require('./package.json').version")
           echo "PACKAGE_VERSION=$PACKAGE_VERSION" >> $GITHUB_ENV
 
+      # 版本号保持不变、需要重新出包时，旧的 Release 与 tag 必须先删除，
+      # 否则同名资产无法重新上传、tag 也指向旧提交，导致覆盖安装拿到的仍是旧包。
+      # 删除后由下方的 Release 步骤重新创建，版本号不变。
+      - name: Remove existing release and tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v${PACKAGE_VERSION}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "删除已存在的 Release $TAG"
+            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            echo "已删除 Release 与 tag $TAG"
+          else
+            echo "Release $TAG 不存在，跳过删除"
+            # Release 不存在但 tag 可能残留（例如上次构建中断），一并清理
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "删除残留 tag $TAG"
+              git push origin ":refs/tags/$TAG" || true
+            fi
+          fi
+
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
@@ -241,6 +246,8 @@ jobs:
           prerelease: false
           draft: false
           tag_name: v${{ env.PACKAGE_VERSION }}
+          # 同名资产直接覆盖，配合上面的删除步骤确保重新构建的包能替换旧包
+          overwrite_files: true
           files: |
             artifacts/lx-music-mobile-v${{ env.PACKAGE_VERSION }}-arm64-v8a.apk
             artifacts/lx-music-mobile-v${{ env.PACKAGE_VERSION }}-armeabi-v7a.apk

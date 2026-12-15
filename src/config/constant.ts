@@ -101,6 +101,12 @@ export const storageDataPrefixOld = {
 
 export const APP_PROVIDER_NAME = 'cn.toside.music.mobile.provider'
 
+// 应用内更新（版本检查与安装包下载）所指向的仓库。
+// 必须保持为本 fork，上游 lyswhut/lx-music-mobile 的同版本号安装包签名不同，无法覆盖安装。
+export const UPDATE_REPO_OWNER = 'GOOD-Coderoo'
+export const UPDATE_REPO_NAME = 'lx-music-mobile'
+export const UPDATE_REPO_BRANCH = 'master'
+
 
 export const NAV_MENUS = [
   { id: 'nav_search', icon: 'search-2' },

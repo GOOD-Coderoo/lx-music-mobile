@@ -1,0 +1,195 @@
+name: 上游更新提醒
+
+# 每天北京时间 09:00 与 21:00 各检查一次上游 lyswhut/lx-music-mobile 是否发布了新版本。
+# 仅当上游版本高于本仓库最新 Release 版本时才发邮件，且同一个版本只提醒一次。
+#
+# 需要在仓库 Settings → Secrets and variables → Actions 中配置以下 secrets：
+#   MAIL_SERVER     SMTP 服务器，如 smtp.qq.com
+#   MAIL_PORT       SMTP 端口，如 465（SSL）或 587（STARTTLS）
+#   MAIL_SECURE     true 表示使用 SSL（465 端口），false 表示 STARTTLS
+#   MAIL_USERNAME   SMTP 登录用户名（通常是完整邮箱地址）
+#   MAIL_PASSWORD   SMTP 密码或授权码（QQ/163 邮箱需使用「授权码」，不是登录密码）
+#   MAIL_FROM       发件人，如 "LX 更新提醒 <you@qq.com>"
+#   MAIL_TO         收件人，多个地址用英文逗号分隔
+on:
+  schedule:
+    # cron 使用 UTC。北京时间 09:00 = UTC 01:00；北京时间 21:00 = UTC 13:00
+    - cron: '0 1 * * *'
+    - cron: '0 13 * * *'
+  # 支持在 Actions 页面手动触发，便于首次验证
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 避免手动触发与定时任务并发，导致同一版本重复发信
+concurrency:
+  group: upstream-update-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: 检查上游更新
+    runs-on: ubuntu-latest
+    steps:
+      - name: 校验邮件 secrets
+        shell: bash
+        env:
+          MAIL_SERVER: ${{ secrets.MAIL_SERVER }}
+          MAIL_PORT: ${{ secrets.MAIL_PORT }}
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          MAIL_TO: ${{ secrets.MAIL_TO }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in MAIL_SERVER MAIL_PORT MAIL_USERNAME MAIL_PASSWORD MAIL_FROM MAIL_TO; do
+            if [ -z "${!name:-}" ]; then missing+=("$name"); fi
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::缺少邮件相关 secrets：${missing[*]}。请在仓库 Settings → Secrets and variables → Actions 中配置后重试。"
+            exit 1
+          fi
+          echo "邮件 secrets 已配置"
+
+      - name: 对比上游与本仓库版本
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_REPO: lyswhut/lx-music-mobile
+          FORK_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          api() {
+            curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "$1"
+          }
+
+          # 取上游最新正式 Release 的 tag（排除 draft 与 prerelease）
+          upstream_tag=$(api "https://api.github.com/repos/${UPSTREAM_REPO}/releases?per_page=30" \
+            | jq -r '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // empty')
+          if [ -z "$upstream_tag" ]; then
+            echo "::error::未能获取上游 ${UPSTREAM_REPO} 的最新 Release"
+            exit 1
+          fi
+
+          # 取本仓库最新正式 Release 的 tag，视为「已同步到的版本」
+          fork_tag=$(api "https://api.github.com/repos/${FORK_REPO}/releases?per_page=30" \
+            | jq -r '[.[] | select(.draft == false and .prerelease == false)][0].tag_name // empty')
+
+          upstream_ver="${upstream_tag#v}"
+          fork_ver="${fork_tag#v}"
+
+          echo "上游最新版本：${upstream_ver}"
+          echo "本仓库最新版本：${fork_ver:-无}"
+
+          # 语义化版本比较：仅当上游版本更高时才算有更新
+          has_update=false
+          if [ -z "$fork_ver" ]; then
+            has_update=true
+          elif [ "$upstream_ver" != "$fork_ver" ]; then
+            highest=$(printf '%s\n%s\n' "$upstream_ver" "$fork_ver" | sort -V | tail -n 1)
+            [ "$highest" = "$upstream_ver" ] && has_update=true
+          fi
+
+          # 拉取上游本次 Release 的更新说明，去掉文件 MD5 等噪声后写入邮件正文
+          body=$(api "https://api.github.com/repos/${UPSTREAM_REPO}/releases/tags/${upstream_tag}" \
+            | jq -r '.body // ""' \
+            | sed -n '1,/### File MD5/p' \
+            | sed '/### File MD5/d')
+
+          {
+            echo "has_update=${has_update}"
+            echo "upstream_ver=${upstream_ver}"
+            echo "fork_ver=${fork_ver}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ -n "$fork_ver" ]; then
+            echo "fork_ver_display=v${fork_ver}" >> "$GITHUB_OUTPUT"
+          else
+            echo "fork_ver_display=（暂无 Release）" >> "$GITHUB_OUTPUT"
+          fi
+
+          {
+            echo "release_body<<__RELEASE_BODY_EOF__"
+            printf '%s\n' "$body"
+            echo "__RELEASE_BODY_EOF__"
+          } >> "$GITHUB_OUTPUT"
+
+      # 用 Actions 缓存记录「已经提醒过的上游版本」，实现同一版本只发一次邮件。
+      # 不写仓库文件，避免 bot 提交与你本地仓库产生分叉、影响后续 git push。
+      # 缓存以版本号为 key：命中即说明该版本已提醒过。
+      - name: 查询是否已提醒过该版本
+        id: notified
+        if: steps.check.outputs.has_update == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .upstream-notified
+          key: upstream-notified-${{ steps.check.outputs.upstream_ver }}
+
+      - name: 发送邮件提醒
+        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit != 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.MAIL_SERVER }}
+          server_port: ${{ secrets.MAIL_PORT }}
+          secure: ${{ secrets.MAIL_SECURE }}
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          from: ${{ secrets.MAIL_FROM }}
+          to: ${{ secrets.MAIL_TO }}
+          subject: 洛雪移动版上游更新：v${{ steps.check.outputs.upstream_ver }}
+          content_type: text/plain
+          body: |
+            上游 lyswhut/lx-music-mobile 发布了新版本，需要同步合并到本仓库。
+
+            上游最新版本：v${{ steps.check.outputs.upstream_ver }}
+            本仓库当前版本：${{ steps.check.outputs.fork_ver_display }}
+
+            上游 Release 页面：
+            https://github.com/lyswhut/lx-music-mobile/releases/tag/v${{ steps.check.outputs.upstream_ver }}
+
+            合并到本仓库（在 lx-music-mobile-master 目录执行）：
+              git fetch upstream
+              git merge upstream/master
+              git push origin master
+
+            推送后会自动触发构建；若只想手动出包，可到 Actions 页面运行「Build」。
+
+            ---------- 上游本次更新说明 ----------
+            ${{ steps.check.outputs.release_body }}
+
+      # 写一个标记文件，让 actions/cache 在任务结束时把该版本号存入缓存，
+      # 这样下次同一版本就不会再发信。缓存被清理时最多多发一封，不影响正确性。
+      - name: 记录已提醒版本
+        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit != 'true'
+        shell: bash
+        env:
+          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
+        run: |
+          set -euo pipefail
+          mkdir -p .upstream-notified
+          printf 'notified %s at %s\n' "$UPSTREAM_VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            > ".upstream-notified/${UPSTREAM_VER}.txt"
+          cat ".upstream-notified/${UPSTREAM_VER}.txt"
+
+      - name: 该版本已提醒过，跳过
+        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit == 'true'
+        shell: bash
+        env:
+          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
+        run: echo "版本 v${UPSTREAM_VER} 已经提醒过，本次跳过发信"
+
+      - name: 无更新
+        if: steps.check.outputs.has_update != 'true'
+        shell: bash
+        env:
+          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
+          FORK_VER_DISPLAY: ${{ steps.check.outputs.fork_ver_display }}
+        run: echo "上游版本 v${UPSTREAM_VER} 未超过本仓库版本 ${FORK_VER_DISPLAY}，无需提醒"

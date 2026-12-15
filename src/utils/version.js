@@ -1,8 +1,18 @@
 import { httpGet } from '@/utils/request'
-import { author, name } from '../../package.json'
 import { downloadFile, stopDownload, temporaryDirectoryPath } from '@/utils/fs'
 import { getSupportedAbis, installApk } from '@/utils/nativeModules/utils'
-import { APP_PROVIDER_NAME } from '@/config/constant'
+import {
+  APP_PROVIDER_NAME,
+  UPDATE_REPO_BRANCH,
+  UPDATE_REPO_NAME,
+  UPDATE_REPO_OWNER,
+} from '@/config/constant'
+
+// 应用内更新统一指向本 fork：版本信息读取 fork 仓库的 publish/version.json，
+// 安装包从 fork 的 Release 下载。
+// 注意：不要把上游 lyswhut/lx-music-mobile 的源混进来，上游的同版本号 APK 使用不同签名，
+// 下载后会因签名不一致而无法覆盖安装。
+const versionFilePath = 'publish/version.json'
 
 const abis = [
   'arm64-v8a',
@@ -12,15 +22,12 @@ const abis = [
   'universal',
 ]
 
+// 按顺序尝试，前一个失败则回退到下一个
 const address = [
-  [`https://raw.githubusercontent.com/${author.name}/${name}/master/publish/version.json`, 'direct'],
-  ['https://registry.npmjs.org/lx-music-mobile-version-info/latest', 'npm'],
-  [`https://cdn.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  [`https://fastly.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  [`https://gcore.jsdelivr.net/gh/${author.name}/${name}/publish/version.json`, 'direct'],
-  ['https://registry.npmmirror.com/lx-music-mobile-version-info/latest', 'npm'],
-  ['https://gitee.com/lyswhut/lx-music-mobile-versions/raw/master/version.json', 'direct'],
-  ['http://cdn.stsky.cn/lx-music/mobile/version.json', 'direct'],
+  [`https://raw.githubusercontent.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
+  [`https://cdn.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
+  [`https://fastly.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
+  [`https://gcore.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
 ]
 
 
@@ -84,9 +91,13 @@ let downloadJobId = null
 const noop = (total, download) => {}
 let apkSavePath
 
+export const getDownloadUrl = (version, abi) => {
+  return `https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/download/v${version}/${UPDATE_REPO_NAME}-v${version}-${abi}.apk`
+}
+
 export const downloadNewVersion = async(version, onDownload = noop) => {
   const abi = await getTargetAbi()
-  const url = `https://github.com/${author.name}/${name}/releases/download/v${version}/${name}-v${version}-${abi}.apk`
+  const url = getDownloadUrl(version, abi)
   let savePath = temporaryDirectoryPath + '/lx-music-mobile.apk'
 
   if (downloadJobId) stopDownload(downloadJobId)
