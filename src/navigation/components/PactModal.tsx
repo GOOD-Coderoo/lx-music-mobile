@@ -13,12 +13,13 @@ import { updateSetting } from '@/core/common'
 import { checkUpdate } from '@/core/version'
 import { initDeeplink } from '@/core/init/deeplink'
 import settingState from '@/store/setting/state'
+import { UPDATE_REPO_NAME, UPDATE_REPO_OWNER } from '@/config/constant'
 
 const Content = () => {
   const theme = useTheme()
 
   const openHomePage = () => {
-    void openUrl('https://github.com/lyswhut/lx-music-mobile#readme')
+    void openUrl(`https://github.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}#readme`)
   }
   const openLicensePage = () => {
     void openUrl('http://www.apache.org/licenses/LICENSE-2.0')
@@ -222,4 +223,3 @@ const styles = createStyle({
 })
 
 export default PactModal
-
