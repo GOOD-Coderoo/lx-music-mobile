@@ -1,13 +1,82 @@
-# 上游更新邮件提醒配置说明
+# 上游更新提醒配置说明
 
-本仓库包含两个与更新相关的 workflow：
+## 一、工作机制
 
-| 文件 | 作用 | 触发方式 |
-| --- | --- | --- |
-| `.github/workflows/upstream-update-notify.yml` | 检查上游 `lyswhut/lx-music-mobile` 是否有新版本，有则发邮件 | 每天北京时间 09:00、21:00 自动运行，也可手动触发 |
-| `.github/workflows/release.yml` | 构建 APK 并发布 Release | 推送到 `master` / `main`，也可手动触发 |
+| 环节 | 由谁负责 |
+| --- | --- |
+| 自动检查 | GitHub Actions 定时任务，每天北京时间 **09:00** 与 **21:00** 各运行一次 |
+| 通知 | 创建 Issue 并指派给仓库所有者，由 **GitHub 自己**发送邮件 |
 
-## 一、应用内更新的来源
+不需要配置任何 SMTP 服务器或邮箱授权码。
+
+相关文件：
+
+| 文件 | 作用 |
+| --- | --- |
+| `.github/workflows/upstream-update-notify.yml` | 检查上游新版本，创建并指派 Issue |
+| `.github/workflows/release.yml` | 构建 APK 并发布 Release |
+
+## 二、判断逻辑
+
+1. 用 GitHub API 取上游 `lyswhut/lx-music-mobile` 最新正式 Release 的 tag（排除 draft 与 prerelease）。
+2. 取本仓库最新正式 Release 的 tag，视为「已同步到的版本」。
+3. 用 `sort -V` 做语义化版本比较，**仅当上游版本更高时**才提醒。
+4. 有更新时拉取上游该 Release 的说明正文，去掉 `### File MD5` 段落等噪声，写进 Issue 正文。
+
+## 三、去重机制
+
+以「是否存在针对该版本的未关闭 Issue」去重：
+
+- 创建 Issue 时带上 label `upstream-update`，标题固定为 `上游更新提醒：v<版本>`。
+- 每次检查先用 GitHub 搜索 API 查 `is:open label:upstream-update` 且标题含该版本号的 Issue。
+- 已存在则跳过创建，并在 Actions 运行摘要里说明「该版本已提醒过」。
+
+因此：**关掉该 Issue，下一次检查遇到同一版本会重新提醒**。这样既不会每天两次重复轰炸，又保留了手动重置的手段。
+
+## 四、必须满足的前提
+
+### 1. 仓库已开启 Issues
+
+路径：**Settings → General → Features → Issues**。
+
+当前该仓库的 Issues 已开启（`has_issues: true`）。若以后被关闭，workflow 创建 Issue 会失败。
+
+### 2. 账号通知设置
+
+邮件由 GitHub 发送，能否收到取决于你的 GitHub 账号设置：
+
+**Settings → Notifications**：
+
+- 勾选 **Issues**（在 "System" / "Subscriptions" 相关分组里）
+- 确认 **Email** 通知渠道处于开启状态
+- 确认已启用的邮箱是你要接收通知的那个，且已验证
+
+> 关键点：Issue 指派通知发给**被指派者**。本 workflow 指派给仓库所有者 `GOOD-Coderoo`，也就是你本人。
+> 如果收不到邮件，先在 GitHub 上手动创建并指派一个 Issue 给自己，验证通知通道是否正常。
+
+### 3. workflow 权限
+
+workflow 中已声明：
+
+```yaml
+permissions:
+  issues: write
+  contents: read
+```
+
+`issues: write` 是创建 Issue 与指派所必需的。若仓库的 Actions 策略限制 GITHUB_TOKEN 权限，需要放开。
+
+## 五、如何验证
+
+1. 打开 **Actions → 上游更新提醒 → Run workflow** 手动触发一次。
+2. 查看运行日志：
+   - 「对比上游与本仓库版本」会打印上游与本仓库的版本号。
+   - 若上游版本未超过本仓库版本，会走到「无更新」，**不会**创建 Issue，属正常现象。
+3. 想强制验证通知通道，有两个办法：
+   - 在 GitHub 上手动建一个 Issue 指派给自己，验证邮件是否到达。
+   - 或先关闭已存在的提醒 Issue，让下一次检查重新创建。
+
+## 六、应用内更新的来源
 
 应用内「检查更新」不再访问上游，全部指向本 fork：
 
@@ -20,55 +89,7 @@
 
 > 注意：上游与本 fork 同一版本号的 APK 签名不同。若安装包来自上游，会因签名不一致而无法覆盖安装。因此**不要**把上游的 `npm`、`gitee`、`stsky` 源加回 `address` 列表。
 
-## 二、邮件提醒需要配置的 Secrets
-
-打开仓库页面：**Settings → Secrets and variables → Actions → New repository secret**，逐个添加：
-
-| Secret 名称 | 说明 | 示例 |
-| --- | --- | --- |
-| `MAIL_SERVER` | SMTP 服务器地址 | `smtp.qq.com` |
-| `MAIL_PORT` | SMTP 端口 | `465`（SSL）或 `587`（STARTTLS） |
-| `MAIL_SECURE` | 是否使用 SSL | `true` 对应 465，`false` 对应 587 |
-| `MAIL_USERNAME` | SMTP 登录账号，通常是完整邮箱地址 | `yourname@qq.com` |
-| `MAIL_PASSWORD` | SMTP 密码或**授权码** | 见下方说明 |
-| `MAIL_FROM` | 发件人显示信息 | `LX 更新提醒 <yourname@qq.com>` |
-| `MAIL_TO` | 收件人，多个用英文逗号分隔 | `you@example.com` |
-
-### 关于邮箱授权码
-
-QQ 邮箱、163 邮箱等**不能直接使用登录密码**，必须使用「授权码」：
-
-- QQ 邮箱：设置 → 账户 → 开启「IMAP/SMTP 服务」→ 生成授权码
-- 163 邮箱：设置 → POP3/SMTP/IMAP → 开启服务 → 设置客户端授权密码
-
-### 常用服务商参数
-
-| 邮箱 | MAIL_SERVER | MAIL_PORT | MAIL_SECURE |
-| --- | --- | --- | --- |
-| QQ 邮箱 | `smtp.qq.com` | `465` | `true` |
-| 163 邮箱 | `smtp.163.com` | `465` | `true` |
-| Gmail | `smtp.gmail.com` | `465` | `true` |
-| Outlook | `smtp.office365.com` | `587` | `false` |
-
-## 三、如何验证配置是否生效
-
-1. 添加完上述 secrets 后，打开 **Actions → 上游更新提醒 → Run workflow** 手动触发一次。
-2. 查看运行日志：
-   - 「校验邮件 secrets」通过，说明 7 个 secrets 都已配置。
-   - 「对比上游与本仓库版本」会打印上游与本仓库的版本号。
-   - 若当前上游版本未超过本仓库版本，会走到「无更新」步骤，此时**不会**发邮件，属正常现象。
-3. 想强制验证邮件通道是否可用，可临时把本仓库的 Release 版本看低：上游当前版本必须高于本仓库最新 Release 版本才会触发发信。
-
-## 四、去重机制
-
-同一个上游版本只提醒一次，避免每天两次重复轰炸邮箱。
-
-实现方式：以 `upstream-notified-<上游版本号>` 作为 `actions/cache` 的 key。首次发信后写入标记文件并存入缓存；之后同一版本命中缓存即跳过发信。
-
-- 不向仓库写任何文件，因此不会产生 bot 提交、也不会让你本地仓库与远端分叉。
-- 缓存被 GitHub 清理时，最多对同一版本多提醒一次，不影响正确性。
-
-## 五、版本号不变时如何重新出包
+## 七、版本号不变时如何重新出包
 
 需求是「版本号不变，但要能覆盖安装旧的」。`release.yml` 已处理：
 

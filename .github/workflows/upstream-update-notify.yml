@@ -1,16 +1,13 @@
 name: 上游更新提醒
 
-# 每天北京时间 09:00 与 21:00 各检查一次上游 lyswhut/lx-music-mobile 是否发布了新版本。
-# 仅当上游版本高于本仓库最新 Release 版本时才发邮件，且同一个版本只提醒一次。
+# 自动检查：GitHub Actions 定时任务，每天北京时间 09:00 与 21:00 各检查一次
+#          上游 lyswhut/lx-music-mobile 是否发布了新版本。
+# 通知方式：发现新版本时在本仓库创建 issue 并指派给仓库所有者，
+#          由 GitHub 自己发送邮件通知（不需要配置任何 SMTP secrets）。
 #
-# 需要在仓库 Settings → Secrets and variables → Actions 中配置以下 secrets：
-#   MAIL_SERVER     SMTP 服务器，如 smtp.qq.com
-#   MAIL_PORT       SMTP 端口，如 465（SSL）或 587（STARTTLS）
-#   MAIL_SECURE     true 表示使用 SSL（465 端口），false 表示 STARTTLS
-#   MAIL_USERNAME   SMTP 登录用户名（通常是完整邮箱地址）
-#   MAIL_PASSWORD   SMTP 密码或授权码（QQ/163 邮箱需使用「授权码」，不是登录密码）
-#   MAIL_FROM       发件人，如 "LX 更新提醒 <you@qq.com>"
-#   MAIL_TO         收件人，多个地址用英文逗号分隔
+# 前提：仓库必须开启 Issues（Settings → General → Features → Issues）。
+# 邮件能否收到，取决于你 GitHub 账号的通知设置：
+#   Settings → Notifications → 勾选 Issues，并确认 Email 通知未被关闭。
 on:
   schedule:
     # cron 使用 UTC。北京时间 09:00 = UTC 01:00；北京时间 21:00 = UTC 13:00
@@ -20,9 +17,11 @@ on:
   workflow_dispatch:
 
 permissions:
+  # 需要写权限来创建 issue 并指派
+  issues: write
   contents: read
 
-# 避免手动触发与定时任务并发，导致同一版本重复发信
+# 避免手动触发与定时任务并发，导致同一版本重复建 issue
 concurrency:
   group: upstream-update-check
   cancel-in-progress: false
@@ -32,27 +31,6 @@ jobs:
     name: 检查上游更新
     runs-on: ubuntu-latest
     steps:
-      - name: 校验邮件 secrets
-        shell: bash
-        env:
-          MAIL_SERVER: ${{ secrets.MAIL_SERVER }}
-          MAIL_PORT: ${{ secrets.MAIL_PORT }}
-          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
-          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
-          MAIL_FROM: ${{ secrets.MAIL_FROM }}
-          MAIL_TO: ${{ secrets.MAIL_TO }}
-        run: |
-          set -euo pipefail
-          missing=()
-          for name in MAIL_SERVER MAIL_PORT MAIL_USERNAME MAIL_PASSWORD MAIL_FROM MAIL_TO; do
-            if [ -z "${!name:-}" ]; then missing+=("$name"); fi
-          done
-          if [ ${#missing[@]} -gt 0 ]; then
-            echo "::error::缺少邮件相关 secrets：${missing[*]}。请在仓库 Settings → Secrets and variables → Actions 中配置后重试。"
-            exit 1
-          fi
-          echo "邮件 secrets 已配置"
-
       - name: 对比上游与本仓库版本
         id: check
         shell: bash
@@ -98,7 +76,7 @@ jobs:
             [ "$highest" = "$upstream_ver" ] && has_update=true
           fi
 
-          # 拉取上游本次 Release 的更新说明，去掉文件 MD5 等噪声后写入邮件正文
+          # 拉取上游本次 Release 的更新说明，去掉文件 MD5 等噪声
           body=$(api "https://api.github.com/repos/${UPSTREAM_REPO}/releases/tags/${upstream_tag}" \
             | jq -r '.body // ""' \
             | sed -n '1,/### File MD5/p' \
@@ -122,69 +100,118 @@ jobs:
             echo "__RELEASE_BODY_EOF__"
           } >> "$GITHUB_OUTPUT"
 
-      # 用 Actions 缓存记录「已经提醒过的上游版本」，实现同一版本只发一次邮件。
-      # 不写仓库文件，避免 bot 提交与你本地仓库产生分叉、影响后续 git push。
-      # 缓存以版本号为 key：命中即说明该版本已提醒过。
-      - name: 查询是否已提醒过该版本
-        id: notified
+      # 去重：查是否已存在针对该版本的未关闭 issue。
+      # 若已有，说明上次已经提醒过，本次不再重复创建（避免每天两次轰炸）。
+      # 关掉 issue 即可让下一次检查重新提醒。
+      - name: 检查是否已有该版本的提醒 issue
+        id: existing
         if: steps.check.outputs.has_update == 'true'
-        uses: actions/cache@v4
-        with:
-          path: .upstream-notified
-          key: upstream-notified-${{ steps.check.outputs.upstream_ver }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
+        run: |
+          set -euo pipefail
+          # 用 label + 标题关键字检索，open 状态的同名提醒视为已提醒
+          count=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/search/issues?q=repo:${{ github.repository }}+is:issue+is:open+label:upstream-update+in:title+%22v${UPSTREAM_VER}%22" \
+            | jq -r '.total_count // 0')
+          echo "已存在的未关闭提醒 issue 数量：${count}"
+          if [ "$count" -gt 0 ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: 发送邮件提醒
-        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit != 'true'
-        uses: dawidd6/action-send-mail@v3
-        with:
-          server_address: ${{ secrets.MAIL_SERVER }}
-          server_port: ${{ secrets.MAIL_PORT }}
-          secure: ${{ secrets.MAIL_SECURE }}
-          username: ${{ secrets.MAIL_USERNAME }}
-          password: ${{ secrets.MAIL_PASSWORD }}
-          from: ${{ secrets.MAIL_FROM }}
-          to: ${{ secrets.MAIL_TO }}
-          subject: 洛雪移动版上游更新：v${{ steps.check.outputs.upstream_ver }}
-          content_type: text/plain
-          body: |
-            上游 lyswhut/lx-music-mobile 发布了新版本，需要同步合并到本仓库。
+      # 通知：创建 issue 并指派给仓库所有者，由 GitHub 发送邮件通知。
+      # GITHUB_TOKEN 创建的 issue 不会触发 workflow，但会正常产生通知邮件。
+      - name: 创建提醒 Issue 并指派
+        if: steps.check.outputs.has_update == 'true' && steps.existing.outputs.exists != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
+          FORK_VER_DISPLAY: ${{ steps.check.outputs.fork_ver_display }}
+          RELEASE_BODY: ${{ steps.check.outputs.release_body }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
 
-            上游最新版本：v${{ steps.check.outputs.upstream_ver }}
-            本仓库当前版本：${{ steps.check.outputs.fork_ver_display }}
+          # 确保 label 存在（不存在则创建，已存在则忽略报错）
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/labels" \
+            -d '{"name":"upstream-update","color":"1d76db","description":"上游有新版本，需要同步合并"}' \
+            >/dev/null 2>&1 || true
 
-            上游 Release 页面：
-            https://github.com/lyswhut/lx-music-mobile/releases/tag/v${{ steps.check.outputs.upstream_ver }}
+          title="上游更新提醒：v${UPSTREAM_VER}"
 
-            合并到本仓库（在 lx-music-mobile-master 目录执行）：
-              git fetch upstream
-              git merge upstream/master
-              git push origin master
+          # 用 jq 组装 JSON，避免正文里的换行、引号破坏 JSON 结构
+          payload=$(jq -n \
+            --arg title "$title" \
+            --arg upstream "$UPSTREAM_VER" \
+            --arg forkver "$FORK_VER_DISPLAY" \
+            --arg body "$RELEASE_BODY" \
+            --arg owner "$REPO_OWNER" \
+            '{
+              title: $title,
+              assignees: [$owner],
+              labels: ["upstream-update"],
+              body: (
+                "上游 [lyswhut/lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 发布了新版本，需要同步合并到本仓库。\n\n"
+                + "| 项目 | 版本 |\n| --- | --- |\n"
+                + "| 上游最新版本 | `v" + $upstream + "` |\n"
+                + "| 本仓库当前版本 | `" + $forkver + "` |\n\n"
+                + "上游 Release 页面：https://github.com/lyswhut/lx-music-mobile/releases/tag/v" + $upstream + "\n\n"
+                + "## 合并步骤\n\n"
+                + "在 `lx-music-mobile-master` 目录执行：\n\n"
+                + "```bash\ngit fetch upstream\ngit merge upstream/master\ngit push origin master\n```\n\n"
+                + "推送后会自动触发构建；若只想手动出包，可到 Actions 页面运行「Build」。\n\n"
+                + "> 本 issue 由定时任务自动创建并指派。关掉它，下一次检查遇到同一版本会重新提醒。\n\n"
+                + "---\n\n"
+                + "### 上游本次更新说明\n\n"
+                + $body
+              )
+            }')
 
-            推送后会自动触发构建；若只想手动出包，可到 Actions 页面运行「Build」。
+          resp=$(curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/issues" \
+            -d "$payload")
 
-            ---------- 上游本次更新说明 ----------
-            ${{ steps.check.outputs.release_body }}
+          issue_url=$(printf '%s' "$resp" | jq -r '.html_url // empty')
+          issue_num=$(printf '%s' "$resp" | jq -r '.number // empty')
+          echo "已创建提醒 issue #${issue_num}：${issue_url}"
+          {
+            echo "### 已创建上游更新提醒 Issue"
+            echo ""
+            echo "- 上游版本：\`v${UPSTREAM_VER}\`"
+            echo "- 本仓库版本：\`${FORK_VER_DISPLAY}\`"
+            echo "- Issue：${issue_url}"
+            echo ""
+            echo "已指派给 \`${REPO_OWNER}\`，GitHub 会按你的通知设置发送邮件。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # 写一个标记文件，让 actions/cache 在任务结束时把该版本号存入缓存，
-      # 这样下次同一版本就不会再发信。缓存被清理时最多多发一封，不影响正确性。
-      - name: 记录已提醒版本
-        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit != 'true'
+      - name: 该版本已提醒过，跳过
+        if: steps.check.outputs.has_update == 'true' && steps.existing.outputs.exists == 'true'
         shell: bash
         env:
           UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
         run: |
-          set -euo pipefail
-          mkdir -p .upstream-notified
-          printf 'notified %s at %s\n' "$UPSTREAM_VER" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            > ".upstream-notified/${UPSTREAM_VER}.txt"
-          cat ".upstream-notified/${UPSTREAM_VER}.txt"
-
-      - name: 该版本已提醒过，跳过
-        if: steps.check.outputs.has_update == 'true' && steps.notified.outputs.cache-hit == 'true'
-        shell: bash
-        env:
-          UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
-        run: echo "版本 v${UPSTREAM_VER} 已经提醒过，本次跳过发信"
+          echo "版本 v${UPSTREAM_VER} 已有未关闭的提醒 issue，本次跳过"
+          {
+            echo "### 跳过：该版本已提醒过"
+            echo ""
+            echo "版本 \`v${UPSTREAM_VER}\` 已存在未关闭的提醒 issue，未重复创建。"
+            echo "关闭该 issue 后，下一次检查会重新提醒。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 无更新
         if: steps.check.outputs.has_update != 'true'
@@ -192,4 +219,10 @@ jobs:
         env:
           UPSTREAM_VER: ${{ steps.check.outputs.upstream_ver }}
           FORK_VER_DISPLAY: ${{ steps.check.outputs.fork_ver_display }}
-        run: echo "上游版本 v${UPSTREAM_VER} 未超过本仓库版本 ${FORK_VER_DISPLAY}，无需提醒"
+        run: |
+          echo "上游版本 v${UPSTREAM_VER} 未超过本仓库版本 ${FORK_VER_DISPLAY}，无需提醒"
+          {
+            echo "### 无更新"
+            echo ""
+            echo "上游版本 \`v${UPSTREAM_VER}\` 未超过本仓库版本 \`${FORK_VER_DISPLAY}\`，无需提醒。"
+          } >> "$GITHUB_STEP_SUMMARY"
