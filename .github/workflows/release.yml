@@ -3,20 +3,84 @@ name: Build
 on:
   # 支持在 GitHub 网页 Actions 页面手动点击「Run workflow」触发构建，
   # 便于在关闭自动构建时按需出包（也可用 gh workflow run 419620322 触发）
+  # 手动触发不受版本号变化限制，始终构建（可用于同一版本号重新出包）。
   workflow_dispatch:
   push:
     branches:
       # 兼容 GitHub 新仓库默认分支 main 与传统的 master
       - master
       - main
+    # 只有改动 package.json 的推送才进入版本号检查（少跑无意义的检查）。
+    # 真正的「版本号是否变化」由 check-version 任务比较推送前后的 version 决定。
+    paths:
+      - 'package.json'
 
 # 自 2023 年起 GitHub 默认 GITHUB_TOKEN 为只读，必须显式声明写权限才能创建 Release / 打 tag
 permissions:
   contents: write
 
 jobs:
+  # 自动触发（push）时，仅当 package.json 的 version 相比推送前的提交发生变化，
+  # 才继续执行 Android 构建与 Release 发布；手动触发（workflow_dispatch）始终执行。
+  check-version:
+    name: Check version change
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.compare.outputs.should_build }}
+      old_version: ${{ steps.compare.outputs.old_version }}
+      new_version: ${{ steps.compare.outputs.new_version }}
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v4
+        with:
+          # 需要拿到推送前的提交，用来读取旧版本号
+          fetch-depth: 0
+
+      - name: Compare package.json version
+        id: compare
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          new_version=$(node -p "require('./package.json').version")
+          echo "当前 package.json version：${new_version}"
+
+          if [ "${EVENT_NAME}" != "push" ]; then
+            echo "非 push 触发（${EVENT_NAME}），手动构建始终执行"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "new_version=${new_version}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          old_version=""
+          if [ -n "${EVENT_BEFORE:-}" ] && [ "${EVENT_BEFORE}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+            git show "${EVENT_BEFORE}:package.json" > "${RUNNER_TEMP}/package-before.json"
+            old_version=$(node -p "require('${RUNNER_TEMP}/package-before.json').version")
+            echo "推送前 package.json version：${old_version}"
+          else
+            echo "无法获取推送前的版本（首次推送或新分支），按版本已变化处理"
+          fi
+
+          {
+            echo "old_version=${old_version}"
+            echo "new_version=${new_version}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ -n "${old_version}" ] && [ "${old_version}" = "${new_version}" ]; then
+            echo "版本号未变化（${old_version} -> ${new_version}），跳过自动构建与发布"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "版本号发生变化（${old_version:-无} -> ${new_version}），执行构建与发布"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   Android:
     name: Android
+    needs: [check-version]
+    if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Check out git repository
@@ -192,7 +256,8 @@ jobs:
     name: Release
     runs-on: ubuntu-latest
     # needs: [Android, Android_SL]
-    needs: [Android]
+    needs: [check-version, Android]
+    if: needs.check-version.outputs.should_build == 'true'
     steps:
       - name: Check out git repository
         uses: actions/checkout@v4
