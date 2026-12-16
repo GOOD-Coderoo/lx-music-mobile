@@ -1,0 +1,97 @@
+name: 版本变化触发发布
+
+# 仅在 push 修改了 package.json 时运行（覆盖 master / main 两个分支）。
+# 比较本次提交与推送前提交的 package.json version，只有版本号发生变化时，
+# 才通过 workflow_dispatch 触发 release.yml，并传入 version 让构建运行标题
+# 显示为「构建 vX.Y.Z」（run-name 无法在运行创建时读取仓库文件，所以需要
+# 由本工作流先读出新增版本号再传入）。
+# 版本号未变化时只跑这个轻量检查任务，不构建也不发布。
+on:
+  push:
+    branches:
+      - master
+      - main
+    paths:
+      - 'package.json'
+
+permissions:
+  contents: read
+  # 通过 API 触发 workflow_dispatch 需要 actions: write
+  actions: write
+
+jobs:
+  check-version:
+    name: 检查版本号变化
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out git repository
+        uses: actions/checkout@v4
+        with:
+          # 需要拿到推送前的提交，用来读取旧版本号
+          fetch-depth: 0
+
+      - name: Compare package.json version
+        id: compare
+        shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          new_version=$(node -p "require('./package.json').version")
+          echo "当前 package.json version：${new_version}"
+
+          old_version=""
+          if [ -n "${EVENT_BEFORE:-}" ] && [ "${EVENT_BEFORE}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${EVENT_BEFORE}^{commit}" 2>/dev/null; then
+            git show "${EVENT_BEFORE}:package.json" > "${RUNNER_TEMP}/package-before.json"
+            old_version=$(node -p "require('${RUNNER_TEMP}/package-before.json').version")
+            echo "推送前 package.json version：${old_version}"
+          else
+            echo "无法获取推送前的版本（首次推送或新分支），按版本已变化处理"
+          fi
+
+          {
+            echo "old_version=${old_version}"
+            echo "new_version=${new_version}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ -n "${old_version}" ] && [ "${old_version}" = "${new_version}" ]; then
+            echo "版本号未变化（${old_version} -> ${new_version}），不触发构建与发布"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "版本号发生变化（${old_version:-无} -> ${new_version}），将触发构建与发布"
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger release workflow
+        if: steps.compare.outputs.should_build == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          NEW_VERSION: ${{ steps.compare.outputs.new_version }}
+          OLD_VERSION: ${{ steps.compare.outputs.old_version }}
+        run: |
+          set -euo pipefail
+
+          # 触发 release.yml 的 workflow_dispatch，并把新版本号作为输入传入，
+          # 让它的 run-name 显示为「构建 v<版本>」。
+          payload=$(jq -n --arg ref "$REF_NAME" --arg version "$NEW_VERSION" \
+            '{ref: $ref, inputs: {version: $version}}')
+
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${REPO}/actions/workflows/release.yml/dispatches" \
+            -d "$payload"
+
+          echo "已触发 release.yml，运行标题将为「构建 v${NEW_VERSION}」"
+          {
+            echo "### 已触发构建发布"
+            echo ""
+            echo "- 旧版本：\`${OLD_VERSION:-无}\`"
+            echo "- 新版本：\`v${NEW_VERSION}\`"
+            echo "- 已通过 \`workflow_dispatch\` 触发 \`release.yml\`，运行标题为「构建 v${NEW_VERSION}」。"
+          } >> "$GITHUB_STEP_SUMMARY"
