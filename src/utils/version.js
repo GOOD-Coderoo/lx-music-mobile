@@ -22,22 +22,31 @@ const abis = [
   'universal',
 ]
 
-// 按顺序尝试，前一个失败则回退到下一个
+// 按顺序尝试，前一个失败则回退到下一个。
+// - raw / GitHub Releases API：fork 自己的数据，发布后立即可见，没有分支缓存。
+// - npm / npmmirror 的 lx-music-mobile-version-info：上游随 Release 发布的版本信息，
+//   本 fork 的版本号与上游保持一致，这里只用来取版本号（npmmirror 在国内可直连）。
+//   安装包仍然只从本 fork 的 Release 下载，不会下载上游 APK，因此不存在签名不一致。
+// - jsDelivr 的 @branch 引用最多会有约 12 小时缓存，放在最后并附加时间戳尽量避开旧缓存。
 const address = [
   [`https://raw.githubusercontent.com/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
-  [`https://cdn.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
-  [`https://fastly.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
-  [`https://gcore.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct'],
+  [`https://api.github.com/repos/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}/releases/latest`, 'github'],
+  ['https://registry.npmjs.org/lx-music-mobile-version-info/latest', 'npm'],
+  ['https://registry.npmmirror.com/lx-music-mobile-version-info/latest', 'npm'],
+  [`https://cdn.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct', true],
+  [`https://fastly.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct', true],
+  [`https://gcore.jsdelivr.net/gh/${UPDATE_REPO_OWNER}/${UPDATE_REPO_NAME}@${UPDATE_REPO_BRANCH}/${versionFilePath}`, 'direct', true],
 ]
 
 
+// 超时与重试次数：源变多后缩短单源等待，避免手机在某个被墙域名上卡太久
 const request = async(url, retryNum = 0) => {
   return new Promise((resolve, reject) => {
     httpGet(url, {
-      timeout: 10000,
+      timeout: 6000,
     }, (err, resp, body) => {
       if (err || resp.statusCode != 200) {
-        ++retryNum >= 3
+        ++retryNum >= 2
           ? reject(err || new Error(resp.statusMessage || resp.statusCode))
           : request(url, retryNum).then(resolve).catch(reject)
       } else resolve(body)
@@ -61,8 +70,22 @@ const getNpmPkgInfo = async(url) => {
   })
 }
 
+const getGithubReleaseInfo = async(url) => {
+  return request(url).then(release => {
+    if (typeof release.tag_name !== 'string') throw new Error('failed')
+    const version = release.tag_name.replace(/^v/i, '')
+    if (!version) throw new Error('failed')
+    return {
+      version,
+      desc: typeof release.body === 'string' ? release.body : '',
+      history: [],
+    }
+  })
+}
+
 export const getVersionInfo = async(index = 0) => {
-  const [url, source] = address[index]
+  const [baseUrl, source, cacheBust] = address[index]
+  const url = cacheBust ? `${baseUrl}?t=${Date.now()}` : baseUrl
   let promise
   switch (source) {
     case 'direct':
@@ -70,6 +93,9 @@ export const getVersionInfo = async(index = 0) => {
       break
     case 'npm':
       promise = getNpmPkgInfo(url)
+      break
+    case 'github':
+      promise = getGithubReleaseInfo(url)
       break
   }
 

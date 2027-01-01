@@ -93,7 +93,8 @@ const VersionModal = ({ componentId }: { componentId: string }) => {
       setTitle(t('version_title_latest'))
       setTip('')
       ignoreBtnConfig.show = false
-      setConfirmBtn({ text: t('version_btn_new'), show: false, disabled: true })
+      // 已是最新时也要能重新检查，否则发布新版本后只能杀掉进程重开应用
+      setConfirmBtn({ text: t('version_btn_check'), show: true, disabled: false })
       setCloseBtnText(t('version_btn_close'))
     } else if (versionInfo.isUnknown) {
       setTitle(t('version_title_unknown'))
@@ -260,4 +261,3 @@ const styles = createStyle({
 })
 
 export default VersionModal
-

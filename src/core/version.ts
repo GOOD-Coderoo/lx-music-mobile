@@ -20,7 +20,10 @@ export const hideModal = (componentId: string) => {
 }
 
 export const checkUpdate = async() => {
-  versionActions.setVersionInfo({ status: 'checking' })
+  // 每次检查先清空上一次的结论：否则进程存活期间发布新版本后，
+  // 之前留下的 isLatest=true / isUnknown=true 会一直遮住新结果，
+  // 界面仍显示「已是最新」或「获取失败」。
+  versionActions.setVersionInfo({ status: 'checking', isLatest: false, isUnknown: false })
   let versionInfo: InitState['versionInfo'] = { ...versionState.versionInfo }
   try {
     const { version, desc, history } = await getVersionInfo()
@@ -43,13 +46,12 @@ export const checkUpdate = async() => {
   // }
   if (versionInfo.newVersion.version == '0.0.0') {
     versionInfo.isUnknown = true
+    versionInfo.isLatest = false
     versionInfo.status = 'error'
   } else {
     versionInfo.status = 'idle'
     versionInfo.isUnknown = false
-    if (compareVer(versionInfo.version, versionInfo.newVersion.version) != -1) {
-      versionInfo.isLatest = true
-    }
+    versionInfo.isLatest = compareVer(versionInfo.version, versionInfo.newVersion.version) != -1
   }
 
   versionActions.setVersionInfo(versionInfo)

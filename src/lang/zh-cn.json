@@ -575,6 +575,7 @@
   "user_api_update_alert": "自定义源「{name}」发现新版本",
   "user_api_update_alert_open_url": "打开更新地址",
   "version_btn_close": "关闭",
+  "version_btn_check": "检查更新",
   "version_btn_downloading": "正在努力下载中... {current}/{total} ({progress}%)",
   "version_btn_failed": "重试",
   "version_btn_ignore": "忽略",
